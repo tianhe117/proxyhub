@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>登录 · ProxyHub</title>
+  <link rel="icon" href="/icons/logo.svg">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/login.js"></script>
+</head>
+<body class="login">
+  <main class="card">
+    <img width="46" height="46" src="/icons/logo.svg" alt="">
+    <h1>ProxyHub</h1>
+    <p>登录个人代理管理台</p>
+    <form>
+      <label>用户名<input name="username" autocomplete="username" required></label>
+      <label>密码<span class="password">
+        <input name="password" type="password" autocomplete="current-password" required>
+        <button type="button" aria-label="显示密码">显示</button>
+      </span></label>
+      <p role="status"></p>
+      <button class="primary">登录</button>
+    </form>
+  </main>
+</body>
+</html>

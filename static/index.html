@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>ProxyHub</title>
+  <link rel="icon" href="/icons/logo.svg">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body class="shell">
+  <aside>
+    <a class="brand" href="#dashboard"><img src="/icons/logo.svg" alt="">ProxyHub</a>
+    <nav aria-label="主导航">
+      <a href="#dashboard"><svg><use href="/icons/ui.svg#home"/></svg>仪表盘</a>
+      <a href="#settings"><svg><use href="/icons/ui.svg#settings"/></svg>系统设置</a>
+      <a href="#account"><svg><use href="/icons/ui.svg#user"/></svg>账号安全</a>
+    </nav>
+    <div class="side-note"><i></i>管理服务在线</div>
+  </aside>
+  <main>
+    <div class="topline">
+      <span class="desktop">PROXYHUB / 个人代理管理</span>
+      <a class="mobile brand" href="#dashboard"><img src="/icons/logo.svg" alt="">ProxyHub</a>
+      <span class="badge" id="state">读取状态中</span>
+    </div>
+    <header>
+      <h1>仪表盘</h1>
+      <button id="refresh"><svg><use href="/icons/ui.svg#refresh"/></svg>刷新</button>
+      <button id="logout" hidden><svg><use href="/icons/ui.svg#exit"/></svg>退出登录</button>
+    </header>
+    <p role="status"></p>
+    <div id="dashboard" hidden>
+      <section class="card">
+        <h2><svg><use href="/icons/ui.svg#activity"/></svg>代理概览</h2>
+        <div class="counts">
+          <div>入站<strong id="inbounds">—</strong></div>
+          <div>出口<strong id="outbounds">—</strong></div>
+          <div>节点<strong id="nodes">—</strong></div>
+        </div>
+        <dl>
+          <div><dt>管理服务</dt><dd id="management">—</dd></div>
+          <div><dt>监听地址</dt><dd id="address">—</dd></div>
+          <div><dt>内核进程</dt><dd id="process">—</dd></div>
+        </dl>
+      </section>
+      <section class="card">
+        <h2><svg><use href="/icons/ui.svg#clock"/></svg>最近事件</h2>
+        <ul id="events"></ul>
+      </section>
+    </div>
+    <form id="settings" class="card" hidden>
+      <h2>进程守护</h2>
+      <label>守护间隔（秒）<input name="supervisor" type="number" min="1" required></label>
+      <hr>
+      <h2>健康检测</h2>
+      <label>检测地址<input name="url" type="url" pattern="https://.+" required></label>
+      <div class="fields">
+        <label>间隔（秒）<input name="interval_s" type="number" min="10" max="3600" required></label>
+        <label>超时（秒）<input name="timeout_s" type="number" min="1" max="30" required></label>
+        <label>预期状态码<input name="expected_status" type="number" min="100" max="599" required></label>
+      </div>
+      <label class="check"><input name="check_when_idle" type="checkbox">空闲时继续检测</label>
+      <div class="actions"><p>下次启动内核时生效</p><button class="primary">保存更改</button></div>
+    </form>
+    <form id="account" class="card" hidden>
+      <h2>管理员账号</h2>
+      <label>用户名<input name="username" autocomplete="username" required></label>
+      <label>当前密码<input name="current_password" type="password" autocomplete="current-password" required></label>
+      <label>新密码<input name="new_password" type="password" placeholder="留空保持不变" autocomplete="new-password"></label>
+      <label>确认新密码<input name="confirm" type="password" autocomplete="new-password"></label>
+      <div class="actions"><p>修改后所有设备需重新登录</p><button class="primary">保存更改</button></div>
+    </form>
+  </main>
+</body>
+</html>
