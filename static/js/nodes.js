@@ -61,7 +61,7 @@ export function renderNodes(data,locked,refresh,core) {
         el("p","","服务器 · "+n.server+"\n端口 · "+(n.port??n.ports)+"\n延迟 — · 检测时间 —"));
       const row = el("div","row",details,el("span","badge",n.type),el("p","","未检测"));
       if (n.subscription_id===null) row.append(button("编辑",()=>edit(n,refresh),locked),
-        button("删除",()=>remove("nodes",n,data,refresh),locked,"danger"));
+        button("删除",()=>remove("nodes",n,refresh),locked,"danger"));
       list.append(row);
     }
     if (!list.childElementCount) list.append(el("p","empty","暂无匹配节点"));

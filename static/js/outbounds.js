@@ -50,7 +50,7 @@ function edit(item,data,refresh) {
     if (!ids.length) throw Error("请至少加入一个节点");
     const result = await api(item?"outbounds/"+item.id:"outbounds",item?"PUT":"POST",
       {name:name.lastChild.value,kind:"manual",node_ids:ids,default_node_id:Number(defaults.value)});
-    if (result.preview_token && !await confirmPreview(result,data,"确认修改节点池？")) return false;
+    if (result.preview_token && !await confirmPreview(result)) return false;
     await refresh();
   },true);
   content.append(name,el("div","columns",el("div","",el("h2","","可用节点"),source,search,available),
@@ -65,7 +65,9 @@ export function choose(group,data,refresh) {
   const confirm = live?"确认切换":"设置下次默认节点";
   const content = editor(group.name,confirm,async()=>{
     try {
-      await api("outbounds/"+group.id+"/selection","PUT",{node_id:Number(target.value)});
+      await api("outbounds/"+group.id+"/selection","PUT",{
+        node_id:Number(target.value), generation:data.generation, inbound_ids:group.inbound_ids
+      });
     } catch (error) {
       result.textContent=error.message;
       if (error.applied===true) result.append("\n当前使用 "+node(error.current_node_id)+"\n下次启动 "+node(error.default_node_id));
@@ -95,7 +97,7 @@ export function renderGroups(data,locked,refresh) {
     const row = el("div","row",info);
     row.id="group-"+g.id;
     if (g.node_ids.length>1) row.append(button(active?"切换节点":"设置下次默认节点",()=>choose(g,data,refresh),!!data.operation));
-    row.append(button("编辑",()=>edit(g,data,refresh),locked),button("删除",()=>remove("outbounds",g,data,refresh),locked,"danger"));
+    row.append(button("编辑",()=>edit(g,data,refresh),locked),button("删除",()=>remove("outbounds",g,refresh),locked,"danger"));
     page.append(row);
   }
 }

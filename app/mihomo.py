@@ -9,9 +9,12 @@ import httpx
 
 
 class Problem(Exception):
-    def __init__(self, message, code="invalid_input", status=422, **details):
+    def __init__(
+        self, message, code="invalid_input", status=422, *, log_message=None, **details
+    ):
         super().__init__(message)
         self.status = status
+        self.log_message = log_message or message
         self.error = dict(message=message, code=code, **details)
 
 

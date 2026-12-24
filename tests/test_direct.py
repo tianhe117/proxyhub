@@ -84,6 +84,7 @@ def test_direct(gateway, tmp_path):
         result = c.post("runtime/start")
         assert result.status_code == 503 and str(entry["port"]) in result.text
         assert c.get("status").json()["process"] == "stopped"
+    assert path.read_bytes() == before
     assert before == (tmp_path / "runtime/last-success.yaml").read_bytes()
 
 
@@ -137,3 +138,32 @@ def test_auto_start(tmp_path):
                 else:
                     assert c.get("status").json()["management"] == "running"
         assert not (tmp_path / "runtime/process.json").exists()
+
+
+def test_listener_failure_rolls_back(gateway, tmp_path):
+    c = gateway
+    entry = inbound(c)
+    bind(c, entry)
+    start(c)
+    c.post("runtime/stop").raise_for_status()
+    path = tmp_path / "runtime/config.yaml"
+    before = path.read_bytes()
+    bad = {
+        "name": "private-label",
+        "kind": "shadowsocks",
+        "listen": entry["listen"],
+        "port": entry["port"],
+        "auth": {"cipher": "not-real", "password": "private-password"},
+    }
+    c.put("inbounds/1", json=bad).raise_for_status()
+    count = len(c.get("events").json()["items"])
+    result = c.post("runtime/start")
+    assert result.status_code == 503 and "协议参数" in result.text
+    assert (
+        path.read_bytes()
+        == (tmp_path / "runtime/last-success.yaml").read_bytes()
+        == before
+    )
+    events = c.get("events").json()["items"]
+    assert len(events) == count + 1 and "入站 #1" in events[0]["message"]
+    assert "private-" not in (tmp_path / "logs/app.log").read_text()

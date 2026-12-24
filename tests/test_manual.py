@@ -58,6 +58,15 @@ def group(c, ids):
     return response.json()["id"]
 
 
+def selection(state, key, node_id):
+    group = next(g for g in state["outbounds"] if g["id"] == key)
+    return {
+        "node_id": node_id,
+        "generation": state["generation"],
+        "inbound_ids": group["inbound_ids"],
+    }
+
+
 def test_shared(gateway, tmp_path):
     c = gateway
     with ExitStack() as stack:
@@ -81,13 +90,15 @@ def test_shared(gateway, tmp_path):
         )
         with tunnel(entries[0]) as old:
             assert hit(old) == b"A"
-            result = c.put(f"outbounds/{shared}/selection", json={"node_id": 2})
+            result = c.put(
+                f"outbounds/{shared}/selection", json=selection(state, shared, 2)
+            )
             assert result.json()["applied"], result.text
             assert traffic(entries) == b"BBA"
             assert hit(old) == b"A"
-        assert not c.put(f"outbounds/{idle}/selection", json={"node_id": 2}).json()[
-            "applied"
-        ]
+        assert not c.put(
+            f"outbounds/{idle}/selection", json=selection(state, idle, 2)
+        ).json()["applied"]
         assert state["generation"] == c.get("status").json()["generation"]
         assert c.post("runtime/restart", json={"confirm": True}).status_code == 200
         assert traffic(entries) == b"BBA"
@@ -95,7 +106,9 @@ def test_shared(gateway, tmp_path):
             db.execute(
                 "CREATE TRIGGER fail BEFORE UPDATE ON outbound BEGIN SELECT RAISE(ABORT,'fault'); END"
             )
-        result = c.put("outbounds/1/selection", json={"node_id": 1})
+        result = c.put(
+            "outbounds/1/selection", json=selection(c.get("status").json(), shared, 1)
+        )
         assert result.status_code == 500
         error = result.json()["error"]
         assert error["applied"] and not error["persisted"]
@@ -166,6 +179,8 @@ def test_cascade(gateway, tmp_path):
     assert c.delete("previews/" + edit["preview_token"]).status_code == 204
     before = c.get("status").json()
     plan = preview()
+    assert "自建 #1" in plan["summary"] and "删除出站" in plan["summary"]
+    assert f"→ manual #{y}" in plan["summary"]
     assert plan["removed_outbound_ids"] == [y] and plan[
         "removed_route_inbound_ids"
     ] == [2, 3]
@@ -179,6 +194,8 @@ def test_cascade(gateway, tmp_path):
     with database(tmp_path) as db:
         db.execute("DROP TRIGGER fail")
     assert confirm(preview()).status_code == 200
+    log = c.get("events").json()["items"][0]["message"]
+    assert "删除节点 #1" in log and "出站 1 个" in log and "路由 2 条" in log
     after = c.get("status").json()
     assert len(after["inbounds"]) == 4 and len(after["routes"]) == 2
     assert (
@@ -218,7 +235,9 @@ def test_pool_edit_and_filters(gateway, tmp_path):
     ]
     assert not c.get("nodes?protocol=socks5").json()["items"]
     assert (
-        c.put("outbounds/1/selection", json={"node_id": b}).json()["current_node_id"]
+        c.put(
+            "outbounds/1/selection", json=selection(c.get("status").json(), 1, b)
+        ).json()["current_node_id"]
         is None
     )
 
@@ -235,3 +254,41 @@ def test_pool_edit_and_filters(gateway, tmp_path):
     assert c.post(preview()).status_code == 200
     assert c.get("outbounds/1").json()["default_node_id"] == a
     assert len(c.get("nodes").json()["items"]) == 2
+
+
+def test_stale_selection(gateway):
+    c = gateway
+    key = group(c, [node(c, 8081), node(c, 8082)])
+    bind(c, inbound(c), key)
+    old = selection(c.get("status").json(), key, 2)
+    url = f"outbounds/{key}/selection"
+    bind(c, inbound(c), key)
+    assert c.put(url, json=old).status_code == 409
+    stopped = selection(c.get("status").json(), key, 2)
+    running = start(c)
+    assert c.put(url, json=stopped).status_code == 409
+    assert c.post("runtime/restart", json={"confirm": True}).status_code == 200
+    assert c.put(url, json=selection(running, key, 2)).status_code == 409
+    group_now = c.get(f"outbounds/{key}").json()
+    assert group_now["current_node_id"] == group_now["default_node_id"] == 1
+
+
+def test_yaml_roundtrip(gateway, tmp_path):
+    c = gateway
+    item = {
+        "type": "http",
+        "name": "1e3",
+        "password": "1.2e3",
+        "username": "no",
+        "server": "127.0.0.1",
+        "port": "1081",
+        "headers": {"File": "on", "Proxy": "3E5", "Command": "true"},
+    }
+    assert c.post("nodes", json={"yaml": json.dumps(item)}).status_code == 201
+    text = c.get("nodes/1?include_yaml=true").json()["yaml"]
+    assert c.put("nodes/1", json={"yaml": text}).status_code == 200
+    with database(tmp_path) as db:
+        name, params = db.execute("SELECT name,params_json FROM node").fetchone()
+    assert {"name": name, **json.loads(params)} == item
+    item["nested"] = {"command": "x"}
+    assert c.post("nodes/validate", json={"yaml": json.dumps(item)}).status_code == 422

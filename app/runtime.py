@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import mihomo
 from .mihomo import Problem
-from .services import read
+from .services import overlaps, read
 
 
 def sockets(pid):
@@ -58,8 +58,9 @@ def missing(pid, listeners):
 
 
 class Runtime:
-    def __init__(self, root, event):
+    def __init__(self, root, web, event):
         self.root = root
+        self.web = web
         self.folder = root / "runtime"
         self.marker = self.folder / "process.json"
         self.binary = root / "bin/mihomo"
@@ -127,17 +128,30 @@ class Runtime:
             raise Problem("入站或节点配置无效", "invalid_config") from None
         if not data["routes"]:
             raise Problem("请先绑定路由", "state_conflict", 409)
+        # settings.json may have changed since the inbound was saved.
+        for item in data["inbounds"]:
+            if (
+                item["bound"]
+                and item["port"] == self.web.port
+                and overlaps(item["listen"], self.web.listen)
+            ):
+                raise Problem(
+                    f"入站 #{item['id']} 与管理服务端口 {self.web.port} 冲突，请修改入站",
+                    "port_conflict",
+                    409,
+                )
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             address = "127.0.0.1:" + str(s.getsockname()[1])
         secret = secrets.token_urlsafe()
         config = mihomo.generate(data, address, secret)
         path = self.folder / "config.yaml"
+        previous = path.read_bytes() if path.exists() else None
         mihomo.check(self.root, config, path)
         work = self.folder / "core"
         record = {"binary": str(self.binary), "work": str(work)}
-        mihomo.atomic(self.marker, json.dumps(record).encode())
         try:
+            mihomo.atomic(self.marker, json.dumps(record).encode())
             self.proc = subprocess.Popen(
                 [self.binary, "-d", work, "-f", path],
                 cwd=work,
@@ -154,7 +168,7 @@ class Runtime:
             )
             mihomo.atomic(self.marker, json.dumps(record).encode())
             deadline = time.monotonic() + 4
-            reason = "内核控制接口未就绪"
+            failure = Problem("内核控制接口未就绪", "core_unavailable", 503)
             while time.monotonic() < deadline:
                 time.sleep(0.08)
                 if not self.alive():
@@ -173,11 +187,22 @@ class Runtime:
                 if absent:
                     name, proto = absent
                     item = next(i for i in data["inbounds"] if name == f"in-{i['id']}")
-                    reason = f"{item['name']} {item['listen']}:{item['port']} {proto.upper()} 未监听，请检查端口占用或地址"
-            raise Problem(reason, "core_unavailable", 503)
+                    reason = f"入站 #{item['id']} {item['kind']} {item['listen']}:{item['port']} {proto.upper()} 未监听，请检查协议参数、地址或端口占用"
+                    failure = Problem(
+                        f"{item['name']} · {reason}",
+                        "core_unavailable",
+                        503,
+                        log_message=reason,
+                    )
+            raise failure
         finally:
             if not self.running:
                 self.stop()
+                # Some invalid listener options pass -t but prevent binding.
+                if previous is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    mihomo.atomic(path, previous)
 
     def execute(self, action):
         self.operation = action
@@ -200,7 +225,6 @@ class Runtime:
                 if isinstance(exc, Problem)
                 else "内核文件或进程操作失败，请检查权限和磁盘空间"
             )
-            self.event("内核操作失败 " + action)
             if isinstance(exc, Problem):
                 raise
             raise Problem(self.last_error, "core_unavailable", 503) from None

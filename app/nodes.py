@@ -34,6 +34,15 @@ for kind, pattern in {
     )
 
 
+class Dumper(yaml.SafeDumper):
+    # Quote strings such as "1e3" that our loader would otherwise turn into numbers.
+    yaml_implicit_resolvers = Loader.yaml_implicit_resolvers
+
+
+def dump(node):
+    return yaml.dump(node, Dumper=Dumper, allow_unicode=True, sort_keys=False)
+
+
 def parse(text):
     if len(text) > 1024 * 1024:
         raise Problem("单节点 YAML 超过 1 MiB")
@@ -57,7 +66,7 @@ def validate(node):
         raise Problem("请提供单个节点对象")
     budget = 1024 * 1024
 
-    def visit(value, depth):
+    def visit(value, depth, headers=False):
         nonlocal budget
         budget -= 16 + (len(value) if isinstance(value, str) else 0)
         if depth > 32 or budget < 0:
@@ -65,6 +74,10 @@ def validate(node):
         if isinstance(value, dict):
             for key, child in value.items():
                 visit(key, depth + 1)
+                if headers:
+                    # Header names are data. Still check nested values and size limits.
+                    visit(child, depth + 1)
+                    continue
                 field = key.lower().replace("_", "-")
                 if field in {
                     "dialer-proxy",
@@ -93,7 +106,7 @@ def validate(node):
                     "plugin-path",
                 } or field.endswith("-file"):
                     raise Problem("节点不能依赖其他代理、外部文件、命令或全局配置")
-                visit(child, depth + 1)
+                visit(child, depth + 1, headers=field == "headers")
         elif isinstance(value, list):
             for child in value:
                 visit(child, depth + 1)

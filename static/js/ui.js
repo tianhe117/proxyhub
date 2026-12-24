@@ -58,9 +58,9 @@ export function editor(title,submit,save,wide=false) {
   return content;
 }
 
-export async function remove(resource,item,data,refresh) {
+export async function remove(resource,item,refresh) {
   const preview = await api("deletions/preview","POST",{resource,id:item.id});
-  if (await confirmPreview(preview,data,(resource==="routes"?"解除绑定":"删除")+"「"+item.name+"」？")) await refresh();
+  if (await confirmPreview(preview)) await refresh();
 }
 
 export function label(items,id) {
@@ -69,20 +69,10 @@ export function label(items,id) {
   return item.name+("subscription_id" in item?" · "+(item.source_name||"自建"):"")+" #"+id;
 }
 
-export async function confirmPreview(preview,data,title) {
+export async function confirmPreview(preview) {
+  if (!preview.summary) throw Error("缺少变更预览，请重启管理服务并刷新页面");
   const path = "previews/"+preview.preview_token;
-  const lines = [title];
-  for (const id of preview.affected_outbound_ids) {
-    const deleted = preview.removed_outbound_ids.includes(id);
-    lines.push((deleted?"删除出站":"更新成员")+" · "+label(data.outbounds,id));
-  }
-  for (const change of preview.default_changes) {
-    lines.push(label(data.outbounds,change.outbound_id)+" 默认节点从 "+label(data.nodes,change.from)+" 改为 "+label(data.nodes,change.to));
-  }
-  for (const id of preview.removed_route_inbound_ids) {
-    lines.push("移除路由 · "+label(data.inbounds,id));
-  }
-  const dialog = el("dialog","card preview",el("h2","","变更预览"),el("p","",lines.join("\n")));
+  const dialog = el("dialog","card preview",el("h2","","变更预览"),el("p","",preview.summary));
   const cancel = button("取消",()=>dialog.close());
   const approve = button("确认变更",()=>dialog.close("yes"),false,"primary");
   dialog.append(el("div","actions",cancel,approve));

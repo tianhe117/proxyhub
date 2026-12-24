@@ -78,9 +78,9 @@ export function renderInputs(data,locked,refresh) {
     const target = group?label(data.outbounds,group.id):i.bound?"DIRECT":"未绑定";
     inputs.append(el("div","row",describe(i),el("p","",i.auth_configured?"已设置认证":"无认证"),
       link(target,"routes"),button("编辑",()=>edit(i,refresh),locked),
-      button("删除",()=>remove("inbounds",i,data,refresh),locked,"danger")));
+      button("删除",()=>remove("inbounds",i,refresh),locked,"danger")));
     const route = el("div","row",describe(i),el("b","",target));
-    if (i.bound) route.append(button("解除绑定",()=>remove("routes",i,data,refresh),locked));
+    if (i.bound) route.append(button("解除绑定",()=>remove("routes",i,refresh),locked));
     if (!i.bound || data.outbounds.length) route.append(button(i.bound?"改绑":"绑定",()=>{
       const choice = select([["","请选择出站"],["direct","DIRECT · 直连"],
         ...data.outbounds.map(g=>[g.id,label(data.outbounds,g.id)])],i.bound?(group?.id||"direct"):"");

@@ -56,7 +56,8 @@ def check(root, browser, mobile):
         navigate(page, "入站")
         action(page, "新建入站")
         page.get_by_label("名称").fill("书房")
-        page.get_by_label("端口").fill(str(port()))
+        entry_port = port()
+        page.get_by_label("端口").fill(str(entry_port))
         action(page, "保存")
         expect(page.locator("#inputs")).to_contain_text("书房")
         navigate(page, "路由")
@@ -155,6 +156,7 @@ def check(root, browser, mobile):
             )
             remove.click()
             preview = page.locator(".preview")
+            expect(preview).to_contain_text(f"{name} · 自建 #")
             if name == "东京":
                 expect(preview).to_contain_text("默认节点")
                 action(page, "取消")
@@ -165,6 +167,21 @@ def check(root, browser, mobile):
                     expect(preview).to_contain_text(text)
             action(page, "确认变更")
             expect(page.locator("#pool")).not_to_contain_text(name)
+        navigate(page, "路由")
+        page.get_by_role("button", name="绑定", exact=True).first.click()
+        page.locator("dialog select").select_option("direct")
+        action(page, "确认绑定")
+        expect(page.locator("#routes")).to_contain_text("DIRECT")
+
+    # Changing the Web port between launches must not lock us out.
+    config.web.port = entry_port
+    save(root / "settings.json", config)
+    with service(root) as url:
+        login(page, url)
+        expect(page.locator("#controls")).to_contain_text(
+            f"管理服务端口 {entry_port} 冲突"
+        )
+        expect(page.locator("#traffic")).to_contain_text("未监听")
     page.close()
 
 

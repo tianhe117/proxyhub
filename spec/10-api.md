@@ -56,10 +56,12 @@
 | POST /subscriptions/{id}/sync-preview | 无 | 停止时生成同步预览 |
 | POST /nodes/validate | yaml | 停止时检查单对象，返回公共属性和校验结果，保存时仍复核 |
 | POST /nodes/test | scope，按范围提供 node_ids 或 outbound_id | 运行时人工检测，返回 items，每项含 node_id、health、delay_ms、checked_at、error |
-| PUT /outbounds/{id}/selection | node_id | 仅 MANUAL。返回 current_node_id、default_node_id、applied、persisted |
+| PUT /outbounds/{id}/selection | node_id、generation、inbound_ids | 仅 MANUAL。返回 current_node_id、default_node_id、applied、persisted |
 | POST /deletions/preview | resource、id | resource 限上述五类资源，路由使用入口 ID。返回删除预览 |
 | POST /previews/{token}/confirm | 无 | 按原预览整体提交，返回受影响对象的数量 |
 | DELETE /previews/{token} | 无 | 取消本会话预览，不修改业务数据 |
+
+选择节点时原样提交打开弹窗时的 `generation`（停止时为 null）和该出站的 `inbound_ids`（未绑定为 []）。两项必填，与当前状态不符返回 409 `state_conflict`，客户端重新查询后再选择。
 
 检测 scope 可取 `all`、`selected`、`outbound`。selected 要求非空 ID 数组，outbound 要求有节点池。部分失败时逐项返回，控制渠道整体不可用时返回服务错误。涉及自动替换默认节点等影响的编辑操作也返回预览，客户端以响应中的 `preview_token` 识别。
 
@@ -112,7 +114,7 @@
 }
 ```
 
-预览自创建起 10 分钟有效。确认不接受修改后的差异数据。原会话失效、基础数据或校验版本变化、令牌过期均不得提交。若确认响应丢失，先重新读取业务数据。令牌不可重复消费。
+删除与节点池级联变更的响应另含 `summary`，用纯文本展示目标和影响，客户端直接显示。预览自创建起 10 分钟有效。确认不接受修改后的差异数据。原会话失效、基础数据或校验版本变化、令牌过期均不得提交。若确认响应丢失，先重新读取业务数据。令牌不可重复消费。
 
 | HTTP 状态 | code 示例 | 客户端动作 |
 |---|---|---|

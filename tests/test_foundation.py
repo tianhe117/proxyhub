@@ -144,3 +144,14 @@ def test_static_access(client):
     assert client.get("/js/app.js").status_code == 200
     for path in ["/static/index.html", "/data/settings.json", "/css/%2e%2e/index.html"]:
         assert client.get(path).status_code == 404
+
+
+def test_damaged_password_hash(tmp_path):
+    with initialize(tmp_path) as config:
+        config.auth.password_hash = config.auth.password_hash[:-1] + "!"
+    path = tmp_path / "settings.json"
+    path.write_text(config.model_dump_json())
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="auth.password_hash"), initialize(tmp_path):
+        pass
+    assert path.read_bytes() == before

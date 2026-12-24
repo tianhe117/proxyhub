@@ -8,8 +8,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Annotated
 
-from argon2 import PasswordHasher, Type, extract_parameters
-from argon2.exceptions import InvalidHashError
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -47,12 +47,16 @@ class Auth(Model):
     @field_validator("password_hash")
     @classmethod
     def check_hash(cls, v):
+        if not v.startswith("$argon2id$"):
+            raise ValueError("无效的密码哈希")
+        # Let Argon2 decode the entire hash. A password mismatch is expected.
         try:
-            if extract_parameters(v).type == Type.ID:
-                return v
-        except (InvalidHashError, ValueError):
+            hasher.verify(v, "")
+        except VerifyMismatchError:
             pass
-        raise ValueError("无效的密码哈希")
+        except (InvalidHashError, VerificationError):
+            raise ValueError("无效的密码哈希") from None
+        return v
 
 
 class Health(Model):

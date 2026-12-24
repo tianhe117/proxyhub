@@ -10,7 +10,6 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Literal
 
-import yaml
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -49,6 +48,8 @@ class NodeBody(Model):
 
 class Selection(Model):
     node_id: int = Field(gt=0)
+    generation: str | None
+    inbound_ids: list[int]
 
 
 class Confirm(Model):
@@ -93,8 +94,8 @@ def create_app(root: Path, config: Settings):
         if not runtime.orphan and runtime.core()["installed"] and read(root)["routes"]:
             try:
                 await asyncio.to_thread(runtime.execute, "start")
-            except Problem:
-                pass
+            except Problem as exc:
+                event(f"内核自动启动失败 · {exc.log_message}")
         try:
             yield
         finally:
@@ -117,18 +118,23 @@ def create_app(root: Path, config: Settings):
         )
     )
 
-    # Only fixed event descriptions reach disk, never request bodies or exception text.
+    # Keep names, request bodies and raw exception text out of the event log.
     def event(message):
         now = int(time.time())
         events.appendleft({"time": now, "message": message})
         log.info("%d %s", now, message)
 
-    runtime = Runtime(root, event)
+    runtime = Runtime(root, config.web, event)
     event("管理服务已启动")
 
     @app.exception_handler(Problem)
     async def problem(request, exc):
-        event("操作失败 " + exc.error["code"])
+        action = {"start": "内核启动", "stop": "内核停止", "restart": "内核重启"}.get(
+            request.path_params.get("action"), "操作"
+        )
+        if request.scope["endpoint"] is selection:
+            action = f"出站 #{int(request.path_params['key'])} 节点选择"
+        event(f"{action}失败 · {exc.log_message}")
         return JSONResponse({"error": exc.error}, status_code=exc.status)
 
     @app.middleware("http")
@@ -374,11 +380,7 @@ def create_app(root: Path, config: Settings):
                 params = db.execute(
                     "SELECT params_json FROM node WHERE id=?", (key,)
                 ).fetchone()[0]
-                item["yaml"] = yaml.safe_dump(
-                    {"name": item["name"], **json.loads(params)},
-                    allow_unicode=True,
-                    sort_keys=False,
-                )
+                item["yaml"] = nodes.dump({"name": item["name"], **json.loads(params)})
             return item
 
     @app.post(API + "/outbounds", status_code=201)
@@ -403,6 +405,13 @@ def create_app(root: Path, config: Settings):
     @app.put(API + "/outbounds/{key}/selection")
     def selection(key: int, body: Selection):
         group = find(read(root)["outbounds"], key)
+        if (
+            body.generation != runtime.generation
+            or body.inbound_ids != group["inbound_ids"]
+        ):
+            raise Problem(
+                "运行状态或绑定入站已变化，请重新查询后再选择", "state_conflict", 409
+            )
         node = body.node_id
         if group["kind"] != "manual" or node not in group["node_ids"]:
             raise Problem("请从手动出站的节点池中选择")
@@ -418,7 +427,6 @@ def create_app(root: Path, config: Settings):
                     "UPDATE outbound SET default_node_id=? WHERE id=?", (node, key)
                 )
         except sqlite3.Error:
-            event(f"出站 #{key} 默认节点保存失败")
             raise Problem(
                 "已切换，默认节点保存失败" if applied else "默认节点保存失败",
                 "persistence_failed",
@@ -446,9 +454,20 @@ def create_app(root: Path, config: Settings):
     def confirm(request: Request, token: str):
         runtime.stopped()
         with database(root) as db:
-            result = previews.consume(request.state.sid, token, db)
+            body, result = previews.consume(request.state.sid, token, db)
         previews.pending.clear()
-        event("已确认变更")
+        if "changed_outbounds" in result:
+            event(f"更新出站 #{body.id} 的成员和默认节点")
+        else:
+            name = {
+                "inbounds": "入站",
+                "nodes": "节点",
+                "outbounds": "出站",
+                "routes": "路由",
+            }[body.resource]
+            event(
+                f"删除{name} #{body.id} · 共删除出站 {result['removed_outbounds']} 个，解除路由 {result['removed_routes']} 条"
+            )
         return result
 
     @app.delete(API + "/previews/{token}", status_code=204)

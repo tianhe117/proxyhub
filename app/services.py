@@ -172,7 +172,12 @@ def save_inbound(db, web, body, key):
         if "id" in item and item["id"] == key:
             continue
         if body.port == item["port"] and overlaps(item["listen"], body.listen):
-            raise Problem(f"端口与 {item['name']} 冲突", "port_conflict", 409)
+            raise Problem(
+                f"端口与 {item['name']} 冲突",
+                "port_conflict",
+                409,
+                log_message=f"入站端口 {body.port} 冲突",
+            )
     if body.auth is None:
         if not old or old["kind"] != body.kind:
             raise Problem("请明确设置认证方式")
@@ -313,7 +318,34 @@ def impact(data, body, edit=None):
     routes.extend(
         r["inbound_id"] for r in data["routes"] if r["target"].get("id") in groups
     )
+
+    # Build the confirmation from this same snapshot, not the browser's old list.
+    def label(resource, key):
+        item = find(data[resource], key)
+        source = f" · {item['source_name'] or '自建'}" if resource == "nodes" else ""
+        return f"{item['name']}{source} #{key}"
+
+    target = label("inbounds" if body.resource == "routes" else body.resource, body.id)
+    action = (
+        "修改节点池" if edit else "解除绑定" if body.resource == "routes" else "删除"
+    )
+    lines = [f"{action}「{target}」？"]
+    for key in affected:
+        lines.append(
+            ("删除出站" if key in groups else "更新成员")
+            + " · "
+            + label("outbounds", key)
+        )
+    for change in changes:
+        lines.append(
+            f"{label('outbounds', change['outbound_id'])} 默认节点从 {label('nodes', change['from'])} 改为 {label('nodes', change['to'])}"
+        )
+    for key in routes:
+        target = find(data["inbounds"], key)["target"]
+        dest = label("outbounds", target["id"]) if "id" in target else "DIRECT"
+        lines.append(f"移除路由 · {label('inbounds', key)} → {dest}")
     return {
+        "summary": "\n".join(lines),
         "action": "edit_outbound"
         if edit
         else "delete_" + body.resource.removesuffix("s"),
@@ -385,5 +417,5 @@ class Previews:
             raise stale
         if edit:
             save_group(db, edit, body.id)
-            return {"changed_outbounds": 1}
-        return apply_delete(db, body, result)
+            return body, {"changed_outbounds": 1}
+        return body, apply_delete(db, body, result)
