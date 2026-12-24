@@ -1,6 +1,6 @@
 import {api, notify, run} from "./api.js";
 
-const settings = document.getElementById("settings");
+const settings = document.getElementById("preferences");
 const account = document.getElementById("account");
 
 export async function initSettings() {

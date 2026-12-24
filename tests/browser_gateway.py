@@ -16,7 +16,20 @@ def action(page, name):
 
 
 def navigate(page, name):
-    page.locator("nav").get_by_role("link", name=name, exact=True).click()
+    nav = page.locator("nav")
+    if page.locator("#config").is_visible() and name in (
+        "节点",
+        "入站",
+        "出站",
+        "路由",
+    ):
+        expect(nav.get_by_role("link")).to_have_text(["仪表盘", "配置", "日志", "设置"])
+        if not page.locator("#config-tabs").is_visible():
+            page.locator("#config").tap()
+        nav = page.locator("#config-tabs")
+        expect(nav.get_by_role("link")).to_have_text(["节点", "入站", "出站", "路由"])
+        expect(page.locator("#config")).to_have_attribute("aria-current", "page")
+    nav.get_by_role("link", name=name, exact=True).click()
     expect(page.locator("h1")).to_have_text(name)
 
 
@@ -77,9 +90,9 @@ def check(root, browser, mobile):
             expect(page.locator("dialog")).to_contain_text("配置有效")
             action(page, "保存")
             expect(page.locator("#pool")).to_contain_text(n)
-        navigate(page, "出口")
-        action(page, "新建出口")
-        page.get_by_label("出口名称").fill("家庭")
+        navigate(page, "出站")
+        action(page, "新建出站")
+        page.get_by_label("出站名称").fill("家庭")
         for _ in range(2):
             page.get_by_role("button", name="加入").first.click()
         page.get_by_role("button", name="上移").last.click()
@@ -113,6 +126,11 @@ def check(root, browser, mobile):
         expect(page.locator("#routes .row").last).to_contain_text("家庭")
         navigate(page, "仪表盘")
         action(page, "启动内核")
+        if mobile:
+            page.locator("#dashboard-tabs").get_by_text("路由").tap()
+            expect(page.locator("#overview")).to_be_hidden()
+            expect(page.locator("nav [aria-current]")).to_have_text("仪表盘")
+        expect(page.locator("#traffic")).to_be_visible()
         expect(page.locator("#traffic")).to_contain_text("香港")
         page.get_by_role("button", name="切换节点").first.click()
         expect(page.locator("dialog")).to_contain_text("客厅")
@@ -122,6 +140,9 @@ def check(root, browser, mobile):
         expect(page.locator("#traffic")).to_contain_text("东京")
         page.locator("#traffic .row a").first.click()
         expect(page.locator("#groups")).to_be_visible()
+        if mobile:
+            expect(page.locator("#config-tabs [aria-current]")).to_have_text("出站")
+            page.screenshot(path="/tmp/ph-mobile-groups.png")
         expect(page.locator("#groups")).to_contain_text("下次启动 · 东京")
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         navigate(page, "仪表盘")
@@ -140,7 +161,7 @@ def check(root, browser, mobile):
                 expect(preview).to_have_count(0)
                 remove.click()
             else:
-                for text in ("删除出口", "书房", "客厅"):
+                for text in ("删除出站", "书房", "客厅"):
                     expect(preview).to_contain_text(text)
             action(page, "确认变更")
             expect(page.locator("#pool")).not_to_contain_text(name)

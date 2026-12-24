@@ -69,7 +69,7 @@ python3 -u tests/verification/mihomo.py "$work/mihomo"
 
 ## 5. 手动选择、共享与持久化
 
-**对应 MODEL-01～03、OUT-02～06。** 预期多个入口共享同一选择，复用相同节点的其他出口保持独立，启动默认值受配置控制。
+**对应 MODEL-01～03、OUT-02～06。** 预期多个入口共享同一选择，复用相同节点的其他出站保持独立，启动默认值受配置控制。
 
 下列片段省略临时端口和节点定义。两个 Mixed 入口绑定 `manual`，第三个绑定 `other`。A 同时属于两个手动组和自动组。
 
@@ -148,7 +148,7 @@ proxy-groups:
 
 1. 调用 `GET /proxies/{节点名}/delay`，传入 `url`、`timeout`、`expected`。对应自动组的 `url`、`timeout`、`expected-status`。超时单位为毫秒，自动检测间隔单位为秒。
 2. 调用 `GET /proxies/{节点名}`，读取 `extra[测试地址].alive` 和该地址的 `history`。下方为错误状态码试验的关键字段摘录。查询失败或没有记录时不展示为正常。
-3. 通过 `GET /proxies/{组名}` 的 `now` 读取实际选择。手动检测共享节点可能影响多个 AUTO 出口，不对 MANUAL 发起切换。
+3. 通过 `GET /proxies/{组名}` 的 `now` 读取实际选择。手动检测共享节点可能影响多个 AUTO 出站，不对 MANUAL 发起切换。
 
 ```json
 {"extra":{"https://127.0.0.1:4443/check":{"alive":false}}}
@@ -170,7 +170,7 @@ proxy-groups:
 
 **全局清理。** 调用 `GET /connections` 记录 10 个连接 ID，执行 `DELETE /connections` 返回 204。复查时旧 ID 全部消失，抽查的两条旧 TCP 连接均无法继续收发。空列表曾返回 `connections: null`，读取时要按空集合处理。
 
-原来的两个 UDP 客户端再次发包分别收到 B、A，符合 MANUAL 和 AUTO 当前选择。此时两个组仍选 B、A，A 的检测状态仍可用，新建 TCP 和 UDP 均能走通。验收清理效果应对比旧 ID，不要求连接数持续为零。该操作覆盖所有出口，界面须按 UI-03 提示并确认。
+原来的两个 UDP 客户端再次发包分别收到 B、A，符合 MANUAL 和 AUTO 当前选择。此时两个组仍选 B、A，A 的检测状态仍可用，新建 TCP 和 UDP 均能走通。验收清理效果应对比旧 ID，不要求连接数持续为零。该操作覆盖所有出站，界面须按 UI-03 提示并确认。
 
 ## 9. 对后续设计的约束和验证边界
 

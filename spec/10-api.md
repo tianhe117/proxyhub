@@ -19,7 +19,7 @@
 | POST /session | username、password | 会话 Cookie、用户名和 csrf_token |
 | GET /session | 无 | 当前用户名和 csrf_token |
 | DELETE /session | 无 | 注销当前会话 |
-| GET /status | 无 | management、process、operation、generation、control、last_error、入口与出口摘要 |
+| GET /status | 无 | management、process、operation、generation、control、last_error、入口与出站摘要 |
 | POST /runtime/start | 无 | 新状态，需停止且有路由及可用内核 |
 | POST /runtime/stop | 无 | 新状态，允许停止异常残留进程 |
 | POST /runtime/restart | `{"confirm":true}` | 运行时停止后重新检查并启动 |
@@ -27,8 +27,8 @@
 | GET /settings | 无 | 公开设置、用户名及只读监听信息，无密码哈希 |
 | PATCH /settings | supervisor、health 的可编辑字段 | 完整校验合并结果，返回保存值及生效时机 |
 | PATCH /account | current_password 及至少一项 username、new_password | 验证后保存并注销所有会话 |
-| GET /events | 可选 limit | 最近的脱敏事件，倒序 |
-| GET /logs/download | 无 | 受管日志附件，不接受任意文件路径 |
+| GET /events | 可选 limit | 日志页按时间倒序读取脱敏事件，默认 20 条，页面请求 100 条，最多保留当前 Web 进程的 100 条 |
+| GET /logs/download | 无 | 日志页下载受管日志附件（F 批次），不接受任意文件路径 |
 | GET /core | 无 | installed、version、previous_version |
 | POST /core/check | 无 | 停止时检查官方稳定版，返回可用版本 |
 | POST /core/install | version | 安装或升级到已核实的官方版本，返回本地版本状态 |
@@ -46,7 +46,7 @@
 | /nodes | yaml | 只允许写自建节点。列表支持 name、source、protocol、health 筛选。订阅节点详情不返回凭据 |
 | /inbounds | name、kind、listen、port、auth | 认证参数按协议提交，编辑省略 auth 保留原值。类型变化须重新明确认证配置 |
 | /outbounds | name、kind、node_ids、default_node_id | DIRECT 只读。node_ids 顺序代表优先级，AUTO 无默认值 |
-| /routes | inbound_id、target | PUT 不能更换入口。target 为显式直连或用户出口引用 |
+| /routes | inbound_id、target | PUT 不能更换入口。target 为显式直连或用户出站引用 |
 
 已登录用户编辑自建节点时，通过 `GET /nodes/{id}?include_yaml=true` 在详情中读取 `yaml`。默认详情和订阅节点始终省略该字段。含 YAML 的响应标记 `Cache-Control: no-store`。入口及订阅的凭据更新不回显明文。列表、错误、日志及变更预览不包含认证材料。
 
@@ -70,7 +70,7 @@
 | subscription | id、name、url_masked、include_terms、exclude_terms、upload_bytes、download_bytes、total_bytes、expires_at、refreshed_at、synced_at、node_count |
 | node | id、name、subscription_id、source_name、type、server、port、health、checked_at、delay_ms、error。自建来源 ID 为 null |
 | inbound | id、name、kind、listen、port、auth_configured、bound。未绑定不代表 DIRECT |
-| outbound | id、name、kind、node_ids、default_node_id、current_node_id、inbound_ids、all_unavailable。DIRECT 使用内置目标，无用户出口 ID |
+| outbound | id、name、kind、node_ids、default_node_id、current_node_id、inbound_ids、all_unavailable。DIRECT 使用内置目标，无用户出站 ID |
 | route | inbound_id、target。未绑定入口从入站列表取得，不构造虚假路由 |
 
 状态摘要包含 inbounds、outbounds、nodes，以 ID 关联。health 取 available、unavailable 或 unknown。没有当前数据时延迟为空，全部成员明确失败才把 all_unavailable 设为 true。DIRECT、无当前选择和查询失败分别通过目标类型、绑定关系与 control 区分。

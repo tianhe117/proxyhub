@@ -13,12 +13,13 @@
     <a class="brand" href="#dashboard"><img src="/icons/logo.svg" alt="">ProxyHub</a>
     <nav aria-label="主导航">
       <a href="#dashboard"><svg><use href="/icons/ui.svg#home"/></svg>仪表盘</a>
-      <a href="#pool"><svg><use href="/icons/ui.svg#nodes"/></svg>节点</a>
-      <a href="#inputs"><svg><use href="/icons/ui.svg#input"/></svg>入站</a>
-      <a href="#groups"><svg><use href="/icons/ui.svg#output"/></svg>出口</a>
-      <a href="#routes"><svg><use href="/icons/ui.svg#route"/></svg>路由</a>
-      <a href="#settings"><svg><use href="/icons/ui.svg#settings"/></svg>系统设置</a>
-      <a href="#account"><svg><use href="/icons/ui.svg#user"/></svg>账号安全</a>
+      <a id="config" href="#pool" hidden><svg><use href="/icons/ui.svg#config"/></svg>配置</a>
+      <a class="config-page" href="#pool"><svg><use href="/icons/ui.svg#nodes"/></svg>节点</a>
+      <a class="config-page" href="#inputs"><svg><use href="/icons/ui.svg#input"/></svg>入站</a>
+      <a class="config-page" href="#groups"><svg><use href="/icons/ui.svg#output"/></svg>出站</a>
+      <a class="config-page" href="#routes"><svg><use href="/icons/ui.svg#route"/></svg>路由</a>
+      <a href="#logs"><svg><use href="/icons/ui.svg#clock"/></svg>日志</a>
+      <a href="#settings"><svg><use href="/icons/ui.svg#settings"/></svg>设置</a>
     </nav>
     <div class="side-note"><i></i>管理服务在线</div>
   </aside>
@@ -29,17 +30,20 @@
       <span class="badge" id="state">读取状态中</span>
     </div>
     <header>
-      <h1>仪表盘</h1>
+      <h1></h1>
       <button id="refresh"><svg><use href="/icons/ui.svg#refresh"/></svg>刷新</button>
       <button id="logout" hidden><svg><use href="/icons/ui.svg#exit"/></svg>退出登录</button>
     </header>
+    <div id="dashboard-tabs" class="tabs" role="navigation" aria-label="仪表盘分类" hidden></div>
+    <div id="settings-tabs" class="tabs" role="navigation" aria-label="设置分类" hidden></div>
+    <div id="config-tabs" class="tabs" role="navigation" aria-label="配置分类" hidden></div>
     <p role="status"></p>
     <div id="dashboard" hidden>
-      <section class="card">
-        <h2><svg><use href="/icons/ui.svg#activity"/></svg>代理概览</h2>
+      <section id="overview" class="card">
+        <h2><svg><use href="/icons/ui.svg#activity"/></svg>概览</h2>
         <div class="counts">
           <div>入站<strong id="inbounds">—</strong></div>
-          <div>出口<strong id="outbounds">—</strong></div>
+          <div>出站<strong id="outbounds">—</strong></div>
           <div>节点<strong id="nodes">—</strong></div>
         </div>
         <dl>
@@ -49,40 +53,48 @@
         </dl>
         <div id="controls"></div>
       </section>
-      <section class="card">
-        <h2><svg><use href="/icons/ui.svg#clock"/></svg>最近事件</h2>
-        <ul id="events"></ul>
+      <section class="card" id="traffic">
+        <div class="bar">
+          <h2 class="grow"><svg><use href="/icons/ui.svg#route"/></svg>路由</h2>
+          <a href="#routes">管理路由</a>
+        </div>
+        <div id="traffic-rows"></div>
       </section>
-      <section class="card wide" id="traffic" hidden></section>
     </div>
+    <section id="logs" class="card" hidden>
+      <h2><svg><use href="/icons/ui.svg#clock"/></svg>最近事件</h2>
+      <ul id="events"></ul>
+    </section>
     <section id="pool" class="card" hidden></section>
     <section id="groups" class="card" hidden></section>
     <section id="inputs" class="card" hidden></section>
     <section id="routes" class="card" hidden></section>
     <dialog class="card"></dialog>
-    <form id="settings" class="card" hidden>
-      <h2>Mihomo 内核</h2><p id="version"></p><hr>
-      <h2>进程守护</h2>
-      <label>守护间隔（秒）<input name="supervisor" type="number" min="1" required></label>
-      <hr>
-      <h2>健康检测</h2>
-      <label>检测地址<input name="url" type="url" pattern="https://.+" required></label>
-      <div class="fields">
-        <label>间隔（秒）<input name="interval_s" type="number" min="10" max="3600" required></label>
-        <label>超时（秒）<input name="timeout_s" type="number" min="1" max="30" required></label>
-        <label>预期状态码<input name="expected_status" type="number" min="100" max="599" required></label>
-      </div>
-      <label class="check"><input name="check_when_idle" type="checkbox">空闲时继续检测</label>
-      <div class="actions"><p>下次启动内核时生效</p><button class="primary">保存更改</button></div>
-    </form>
-    <form id="account" class="card" hidden>
-      <h2>管理员账号</h2>
-      <label>用户名<input name="username" autocomplete="username" required></label>
-      <label>当前密码<input name="current_password" type="password" autocomplete="current-password" required></label>
-      <label>新密码<input name="new_password" type="password" placeholder="留空保持不变" autocomplete="new-password"></label>
-      <label>确认新密码<input name="confirm" type="password" autocomplete="new-password"></label>
-      <div class="actions"><p>修改后所有设备需重新登录</p><button class="primary">保存更改</button></div>
-    </form>
+    <div id="settings" hidden>
+      <form id="preferences" class="card">
+        <h2>Mihomo 设置</h2><p id="version"></p><hr>
+        <h2>进程守护</h2>
+        <label>守护间隔（秒）<input name="supervisor" type="number" min="1" required></label>
+        <hr>
+        <h2>健康检测</h2>
+        <label>检测地址<input name="url" type="url" pattern="https://.+" required></label>
+        <div class="fields">
+          <label>间隔（秒）<input name="interval_s" type="number" min="10" max="3600" required></label>
+          <label>超时（秒）<input name="timeout_s" type="number" min="1" max="30" required></label>
+          <label>预期状态码<input name="expected_status" type="number" min="100" max="599" required></label>
+        </div>
+        <label class="check"><input name="check_when_idle" type="checkbox">空闲时继续检测</label>
+        <div class="actions"><p>下次启动内核时生效</p><button class="primary">保存更改</button></div>
+      </form>
+      <form id="account" class="card">
+        <h2><svg><use href="/icons/ui.svg#user"/></svg>安全设置</h2>
+        <label>用户名<input name="username" autocomplete="username" required></label>
+        <label>当前密码<input name="current_password" type="password" autocomplete="current-password" required></label>
+        <label>新密码<input name="new_password" type="password" placeholder="留空保持不变" autocomplete="new-password"></label>
+        <label>确认新密码<input name="confirm" type="password" autocomplete="new-password"></label>
+        <div class="actions"><p>修改后所有设备需重新登录</p><button class="primary">保存账号</button></div>
+      </form>
+    </div>
   </main>
 </body>
 </html>

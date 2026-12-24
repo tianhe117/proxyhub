@@ -67,15 +67,47 @@ def check(root, browser):
         phone.screenshot(path="/tmp/ph-mobile-login.png")
         login(phone, url)
         phone.screenshot(path="/tmp/ph-phone.png")
-        desktop.get_by_role("link", name="系统设置").click()
-        desktop.locator("input").first.fill("30")
-        desktop.locator("#settings button").click()
+        expect(desktop.locator("nav").get_by_role("link")).to_have_text(
+            ["仪表盘", "节点", "入站", "出站", "路由", "日志", "设置"]
+        )
+        for section, panels, titles in (
+            ("dashboard", ("overview", "traffic"), ["概览", "路由"]),
+            ("settings", ("preferences", "account"), ["Mihomo 设置", "安全设置"]),
+        ):
+            headings = [
+                desktop.locator(f"#{panel} h2").first.text_content() for panel in panels
+            ]
+            assert headings == titles
+            expect(phone.locator(f"#{section}-tabs a")).to_have_text(headings)
+        for page in (desktop, phone):
+            expect(page.locator("#events")).to_be_hidden()
+            page.locator("nav").get_by_text("日志").click()
+            expect(page.locator("#events li").first).to_contain_text("管理员已登录")
+            with page.expect_response("**/events?limit=100"):
+                page.locator("#refresh").click()
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        phone.screenshot(path="/tmp/ph-mobile-logs.png")
+        phone.locator("nav").get_by_text("仪表盘").tap()
+        phone.locator("#dashboard-tabs").get_by_text("路由").tap()
+        expect(phone.locator("#traffic")).to_contain_text("暂无入站")
+        expect(phone.locator("#overview")).to_be_hidden()
+        phone.locator("#config").tap()
+        phone.locator("#config-tabs").get_by_text("路由").tap()
+        phone.locator("nav").get_by_text("仪表盘").tap()
+        phone.locator("#config").tap()
+        expect(phone.locator("#routes")).to_be_visible()
+        desktop.get_by_role("link", name="设置", exact=True).click()
+        desktop.locator("#preferences input").first.fill("30")
+        desktop.locator("#preferences button").click()
         expect(desktop.locator("[role=status]")).to_contain_text("已保存")
-        phone.get_by_role("link", name="系统设置").tap()
+        phone.get_by_role("link", name="设置", exact=True).tap()
         expect(phone.locator("#settings")).to_be_visible()
         phone.screenshot(path="/tmp/ph-settings.png")
         assert phone.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        phone.get_by_role("link", name="账号安全").tap()
+        expect(phone.locator("nav").get_by_text("安全设置")).to_have_count(0)
+        expect(phone.locator("#account")).to_be_hidden()
+        phone.locator("#settings-tabs").get_by_text("安全设置").tap()
+        expect(phone.locator("#preferences")).to_be_hidden()
         expect(phone.locator("#account")).to_be_visible()
         phone.screenshot(path="/tmp/ph-account.png")
         assert phone.evaluate("document.documentElement.scrollWidth<=innerWidth")
@@ -90,9 +122,10 @@ def check(root, browser):
         expect(desktop.locator("h1")).to_have_text("ProxyHub")
     with service(root) as url:
         login(desktop, url, "test-only")
-        desktop.get_by_role("link", name="系统设置").click()
+        desktop.get_by_role("link", name="设置", exact=True).click()
         expect(desktop.locator("input").first).to_have_value("30")
-        desktop.get_by_role("link", name="账号安全").click()
+        expect(desktop.locator("#account")).to_be_visible()
+        desktop.screenshot(path="/tmp/ph-desktop-settings.png")
         desktop.locator("#logout").click()
         expect(desktop.locator("h1")).to_have_text("ProxyHub")
 

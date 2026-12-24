@@ -76,7 +76,7 @@ def generate(snapshot, address, secret):
             group["kind"] != "manual"
             or group["default_node_id"] not in group["node_ids"]
         ):
-            raise Problem("出口配置无效", "invalid_config")
+            raise Problem("出站配置无效", "invalid_config")
         groups.append(
             {
                 "name": f"out-{group['id']}",

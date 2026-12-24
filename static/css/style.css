@@ -37,7 +37,7 @@ main {padding:26px 32px}
 header {margin:18px 0}
 .card {background:white;border:1px solid var(--line);border-radius:18px;padding:22px;min-width:0}
 h2 svg,button svg {color:var(--green)}
-#dashboard {display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+#dashboard {display:grid;grid-template-columns:2fr 3fr;gap:18px;align-items:start}
 #dashboard[hidden] {display:none}
 .counts {display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0 12px;gap:10px}
 .counts div {border-radius:12px;padding:12px 15px;background:var(--soft);font-size:12px;color:var(--muted)}
@@ -82,7 +82,6 @@ p {font-size:13px}
   main {padding:18px 18px calc(90px + env(safe-area-inset-bottom))}
 }
 @media(max-width:720px){
-  #dashboard {grid-template-columns:1fr;gap:14px}
   h1 {font-size:23px}
   header {margin:13px 0}
   .card {padding:17px}
@@ -98,7 +97,8 @@ p {font-size:13px}
 }
 select,textarea {color:inherit;font:inherit}
 button:disabled {cursor:default}
-.wide {grid-column:1/-1}
+#events li {overflow-wrap:anywhere}
+#events time {flex:none;white-space:pre;text-align:right}
 .bar,.row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .row {padding:14px 0;border-top:1px solid var(--line);margin-top:12px}
 .row:last-child {padding-bottom:0}
@@ -143,5 +143,15 @@ dialog .bar {margin-top:10px}
   .columns>div>div {max-height:34dvh;overflow:auto}
   .member button {padding:6px;min-height:42px}
   .member {gap:4px}
-  nav a {min-width:0;flex:auto}
+  nav a {min-width:0}
+}
+#settings:not([hidden]) {display:grid;grid-template-columns:1.3fr 1fr;gap:18px;align-items:start}
+#settings form {max-width:none}
+.tabs {display:none}
+@media(max-width:950px){
+  #settings:not([hidden]),#dashboard {grid-template-columns:1fr;gap:14px}
+  .tabs:not([hidden]) {display:flex;margin:0 0 14px;background:#e8ede4;padding:4px;border-radius:13px}
+  .tabs a {flex:1;text-align:center;line-height:40px;color:var(--muted);border-radius:10px}
+  .tabs svg {display:none}
+  .tabs a[aria-current] {background:white;color:var(--green);font-weight:600;box-shadow:0 1px 4px #23382e12}
 }

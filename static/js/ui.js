@@ -74,7 +74,7 @@ export async function confirmPreview(preview,data,title) {
   const lines = [title];
   for (const id of preview.affected_outbound_ids) {
     const deleted = preview.removed_outbound_ids.includes(id);
-    lines.push((deleted?"删除出口":"更新成员")+" · "+label(data.outbounds,id));
+    lines.push((deleted?"删除出站":"更新成员")+" · "+label(data.outbounds,id));
   }
   for (const change of preview.default_changes) {
     lines.push(label(data.outbounds,change.outbound_id)+" 默认节点从 "+label(data.nodes,change.from)+" 改为 "+label(data.nodes,change.to));

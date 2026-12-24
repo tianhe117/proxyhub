@@ -197,7 +197,7 @@ def save_inbound(db, web, body, key):
 
 def save_route(db, body, key):
     if key is not None and body.inbound_id != key:
-        raise Problem("不能更换入口")
+        raise Problem("不能更换入站")
     data = snapshot(db)
     item = find(data["inbounds"], body.inbound_id)
     if body.target.id is not None:

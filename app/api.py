@@ -282,7 +282,7 @@ def create_app(root: Path, config: Settings):
             return error(422, "invalid_input", "请检查 HTTPS 地址、间隔、超时和状态码")
         save(root / "settings.json", updated)
         config = updated
-        event("系统设置已保存")
+        event("设置已保存")
         return updated.public() | {"effective": "next_start"}
 
     @app.get(API + "/status")
@@ -397,7 +397,7 @@ def create_app(root: Path, config: Settings):
                 )
             result = save_group(db, body, key)
         previews.pending.clear()
-        event(f"保存手动出口 #{result['id']}")
+        event(f"保存手动出站 #{result['id']}")
         return result
 
     @app.put(API + "/outbounds/{key}/selection")
@@ -405,7 +405,7 @@ def create_app(root: Path, config: Settings):
         group = find(read(root)["outbounds"], key)
         node = body.node_id
         if group["kind"] != "manual" or node not in group["node_ids"]:
-            raise Problem("请从手动出口的节点池中选择")
+            raise Problem("请从手动出站的节点池中选择")
         applied = bool(runtime.running and group["inbound_ids"])
         if applied:
             if not runtime.alive():
@@ -418,7 +418,7 @@ def create_app(root: Path, config: Settings):
                     "UPDATE outbound SET default_node_id=? WHERE id=?", (node, key)
                 )
         except sqlite3.Error:
-            event(f"出口 #{key} 默认节点保存失败")
+            event(f"出站 #{key} 默认节点保存失败")
             raise Problem(
                 "已切换，默认节点保存失败" if applied else "默认节点保存失败",
                 "persistence_failed",
@@ -429,7 +429,7 @@ def create_app(root: Path, config: Settings):
                 default_node_id=group["default_node_id"],
             ) from None
         previews.pending.clear()
-        event(f"出口 #{key} 已{'切换至' if applied else '设置默认'}节点 #{node}")
+        event(f"出站 #{key} 已{'切换至' if applied else '设置默认'}节点 #{node}")
         return {
             "current_node_id": current,
             "default_node_id": node,

@@ -67,12 +67,12 @@ export function describe(i) {
 export function renderInputs(data,locked,refresh) {
   const inputs = byId("inputs");
   const routes = byId("routes");
-  const traffic = byId("traffic");
+  const traffic = byId("traffic-rows");
   const hint = locked?"请先停止内核再修改配置":"未绑定的入站不会监听";
   inputs.replaceChildren(el("div","bar",el("p","grow",hint),button("新建入站",()=>edit(null,refresh),locked,"primary")));
   routes.replaceChildren(el("div","bar",el("p","grow",hint),link("管理入站","inputs")));
-  traffic.hidden = !data.inbounds.length;
-  traffic.replaceChildren(el("div","bar",el("h2","grow","入口与出口"),link("管理路由","routes")));
+  traffic.replaceChildren();
+  if (!data.inbounds.length) traffic.append(el("div","row",el("p","grow","暂无入站"),link("管理入站","inputs")));
   for (const i of data.inbounds) {
     const group = data.outbounds.find(g=>g.id===i.target?.id);
     const target = group?label(data.outbounds,group.id):i.bound?"DIRECT":"未绑定";
@@ -82,14 +82,14 @@ export function renderInputs(data,locked,refresh) {
     const route = el("div","row",describe(i),el("b","",target));
     if (i.bound) route.append(button("解除绑定",()=>remove("routes",i,data,refresh),locked));
     if (!i.bound || data.outbounds.length) route.append(button(i.bound?"改绑":"绑定",()=>{
-      const choice = select([["","请选择出口"],["direct","DIRECT · 直连"],
+      const choice = select([["","请选择出站"],["direct","DIRECT · 直连"],
         ...data.outbounds.map(g=>[g.id,label(data.outbounds,g.id)])],i.bound?(group?.id||"direct"):"");
       choice.required = true;
       editor("绑定路由",i.bound?"确认改绑":"确认绑定",async()=>{
         const target = choice.value==="direct"?{kind:"direct"}:{kind:"outbound",id:Number(choice.value)};
         await api(i.bound?"routes/"+i.id:"routes",i.bound?"PUT":"POST",{inbound_id:i.id,target});
         await refresh();
-      }).append(describe(i),el("label","","出口",choice));
+      }).append(describe(i),el("label","","出站",choice));
     },locked));
     routes.append(route);
     const listening = i.bound && data.management==="running" && data.process==="running";

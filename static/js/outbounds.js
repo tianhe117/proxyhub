@@ -2,7 +2,7 @@ import {api} from "./api.js";
 import {byId,el,button,field,select,editor,remove,label,link,confirmPreview} from "./ui.js";
 
 function edit(item,data,refresh) {
-  const name = field("出口名称",item?.name);
+  const name = field("出站名称",item?.name);
   const ids = [...(item?.node_ids||[])];
   const selected = el("div");
   const available = el("div");
@@ -46,7 +46,7 @@ function edit(item,data,refresh) {
   }
   source.onchange = search.oninput = render;
   render();
-  const content = editor(item?"编辑手动出口":"新建手动出口","保存",async()=>{
+  const content = editor(item?"编辑手动出站":"新建手动出站","保存",async()=>{
     if (!ids.length) throw Error("请至少加入一个节点");
     const result = await api(item?"outbounds/"+item.id:"outbounds",item?"PUT":"POST",
       {name:name.lastChild.value,kind:"manual",node_ids:ids,default_node_id:Number(defaults.value)});
@@ -75,21 +75,21 @@ export function choose(group,data,refresh) {
     await refresh();
   });
   const entries = group.inbound_ids.map(id=>label(data.inbounds,id)).join("、");
-  content.append(el("p","",entries?"影响入口 · "+entries:"未绑定入口"),el("label","","选择节点",target),result);
+  content.append(el("p","",entries?"影响入站 · "+entries:"未绑定入站"),el("label","","选择节点",target),result);
 }
 
 export function renderGroups(data,locked,refresh) {
   const page = byId("groups");
-  const hint = locked?"请先停止内核再调整成员或顺序":data.nodes.length?"手动出口可供多个入口共享":"请先创建节点";
+  const hint = locked?"请先停止内核再调整成员或顺序":data.nodes.length?"手动出站可供多个入站共享":"请先创建节点";
   page.replaceChildren(el("div","bar",el("p","grow",hint),link("管理节点","pool"),
-    button("新建出口",()=>edit(null,data,refresh),locked||!data.nodes.length,"primary")),
+    button("新建出站",()=>edit(null,data,refresh),locked||!data.nodes.length,"primary")),
     el("div","row",el("b","grow","DIRECT"),el("p","","内置直连 · 只读")));
   for (const g of data.outbounds) {
     const active = data.management==="running" && g.inbound_ids.length;
     const entries = g.inbound_ids.map(id=>label(data.inbounds,id)).join("、");
     const details = el("details","grow",el("summary","",label(data.outbounds,g.id)+" · MANUAL · "+g.node_ids.length+" 个节点"),
       el("p","",g.node_ids.map((id,i)=>(i+1)+". "+label(data.nodes,id)).join("\n")));
-    const info = el("div","grow",details,el("p","","入口 · "+(entries||"未绑定")),
+    const info = el("div","grow",details,el("p","","入站 · "+(entries||"未绑定")),
       el("p","","当前使用 · "+(active?label(data.nodes,g.current_node_id):"—")),
       el("p","","下次启动 · "+label(data.nodes,g.default_node_id)));
     const row = el("div","row",info);

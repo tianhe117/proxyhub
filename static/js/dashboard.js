@@ -1,5 +1,5 @@
 import {api} from "./api.js";
-
+import {renderLogs} from "./logs.js";
 import {byId,el,link,button} from "./ui.js";
 import {renderGroups} from "./outbounds.js";
 import {renderNodes} from "./nodes.js";
@@ -11,7 +11,7 @@ const text = (id, value) => document.getElementById(id).textContent = value;
 export async function refresh() {
   const current = ++revision;
   const [status, events, settings,core] = await Promise.all([
-    api("status"), api("events?limit=6"), api("settings"),api("core")
+    api("status"), byId("logs").hidden ? null : api("events?limit=100"), api("settings"),api("core")
   ]);
   if (current!==revision) return;
   const running = status.process === "running";
@@ -22,12 +22,12 @@ export async function refresh() {
   text("state", (active?"要求运行":"已停止")+" · 进程"+process+(op?" · "+op:""));
   text("process",process);
   text("version",core.version || core.error);
-  for (const id of ["settings","account"]) {
+  for (const id of ["preferences","account"]) {
     for (const input of byId(id).elements) input.disabled = locked;
-    byId(id).querySelector(".actions p").textContent = locked?"请先停止内核再修改":id==="settings"?"下次启动内核时生效":"修改后所有设备需重新登录";
+    byId(id).querySelector(".actions p").textContent = locked?"请先停止内核再修改":id==="preferences"?"下次启动内核时生效":"修改后所有设备需重新登录";
   }
   const operate = async action => {
-    if (action==="restart" && !confirm("重启会中断所有出口并重新检查配置，确认继续？")) return;
+    if (action==="restart" && !confirm("重启会中断所有出站并重新检查配置，确认继续？")) return;
     try { await api("runtime/"+action,"POST",action==="restart"?{confirm:true}:undefined); }
     finally { await refresh(); }
   };
@@ -56,17 +56,5 @@ export async function refresh() {
   text("address", (listen.includes(":") ? "[" + listen + "]" : listen) + ":" + port);
   for (const name of ["nodes","inbounds","outbounds"]) text(name, status[name].length);
 
-  const rows = events.items.map(event => {
-    const row = document.createElement("li");
-    const time = document.createElement("time");
-    const date = new Date(event.time * 1000);
-    time.dateTime = date.toISOString();
-    time.title = date.toLocaleString("zh-CN");
-    time.textContent = date.toLocaleTimeString("zh-CN", {hour12:false});
-    const dot = document.createElement("i");
-    if (event.message.includes("失败")) dot.className = "warning";
-    row.append(dot, event.message, time);
-    return row;
-  });
-  document.getElementById("events").replaceChildren(...rows);
+  if (events) renderLogs(events);
 }
