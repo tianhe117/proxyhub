@@ -65,18 +65,43 @@ def check(root, config, destination=None):
 
 
 def generate(snapshot, address, secret):
+    proxies = [
+        item["params"] | {"name": f"node-{item['id']}"} for item in snapshot["nodes"]
+    ]
+    groups = []
+    for group in snapshot["outbounds"]:
+        if not group["inbound_ids"]:
+            continue
+        if (
+            group["kind"] != "manual"
+            or group["default_node_id"] not in group["node_ids"]
+        ):
+            raise Problem("出口配置无效", "invalid_config")
+        groups.append(
+            {
+                "name": f"out-{group['id']}",
+                "type": "select",
+                "proxies": [f"node-{key}" for key in group["node_ids"]],
+                "default-selected": f"node-{group['default_node_id']}",
+            }
+        )
     listeners = []
     for item in snapshot["inbounds"]:
         if not item["bound"]:
             continue
-        if item["target"] != {"kind": "direct"}:
+        target = item["target"]
+        if target == {"kind": "direct"}:
+            proxy = "DIRECT"
+        elif target["kind"] == "outbound" and target.get("id"):
+            proxy = f"out-{target['id']}"
+        else:
             raise Problem("路由目标无效")
         listener = dict(
             name=f"in-{item['id']}",
             type=item["kind"],
             listen=item["listen"],
             port=item["port"],
-            proxy="DIRECT",
+            proxy=proxy,
             **item["auth"],
         )
         if item["kind"] in ("mixed", "socks", "shadowsocks"):
@@ -88,20 +113,64 @@ def generate(snapshot, address, secret):
         "profile": {"store-selected": False},
         "log-level": "silent",
         "listeners": listeners,
-        "proxies": [],
-        "proxy-groups": [],
+        "proxies": proxies,
+        "proxy-groups": groups,
         "rules": ["MATCH,REJECT"],
     }
 
 
-def control(address, secret, path):
+def control(address, secret, path, selection=None):
     try:
         with httpx.Client(trust_env=False, timeout=1, follow_redirects=False) as client:
-            response = client.get(
+            response = client.request(
+                "PUT" if selection else "GET",
                 "http://" + address + path,
+                json=selection,
                 headers={"Authorization": "Bearer " + secret},
             )
+            if selection:
+                if response.status_code == 204:
+                    return True
+                if 400 <= response.status_code < 500:
+                    return False
+                raise Problem("切换结果未知")
             response.raise_for_status()
             return response.json()
     except (httpx.HTTPError, ValueError):
         raise Problem("内核控制接口查询异常", "core_unavailable", 503) from None
+
+
+def current(group, proxy):
+    if not isinstance(proxy, dict):
+        return None
+    return next((n for n in group["node_ids"] if proxy.get("now") == f"node-{n}"), None)
+
+
+def switch(args, group, node_id):
+    path = f"/proxies/out-{group['id']}"
+    try:
+        success = control(*args, path, {"name": f"node-{node_id}"})
+    except Problem:
+        try:
+            actual = current(group, control(*args, path))
+        except Problem:
+            actual = None
+        if actual is None:
+            raise Problem(
+                "切换结果未知，请重新查询",
+                "core_unavailable",
+                503,
+                applied=None,
+                current_node_id=None,
+                persisted=False,
+                default_node_id=group["default_node_id"],
+            ) from None
+        success = actual == node_id
+    if not success:
+        raise Problem(
+            "内核未切换，默认节点保持不变",
+            "upstream_failed",
+            502,
+            applied=False,
+            persisted=False,
+        )

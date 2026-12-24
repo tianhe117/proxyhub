@@ -1,5 +1,6 @@
+import {choose} from "./outbounds.js";
 import {api} from "./api.js";
-import {byId,el,button,field,link,select,editor,remove} from "./ui.js";
+import {byId,el,button,field,link,select,editor,remove,label} from "./ui.js";
 
 const types = {mixed:"Mixed",http:"HTTP",socks:"SOCKS5",shadowsocks:"Shadowsocks",vmess:"VMess"};
 const value = label => label.lastChild.value;
@@ -73,22 +74,32 @@ export function renderInputs(data,locked,refresh) {
   traffic.hidden = !data.inbounds.length;
   traffic.replaceChildren(el("div","bar",el("h2","grow","入口与出口"),link("管理路由","routes")));
   for (const i of data.inbounds) {
-    const target = i.bound?"DIRECT":"未绑定";
+    const group = data.outbounds.find(g=>g.id===i.target?.id);
+    const target = group?label(data.outbounds,group.id):i.bound?"DIRECT":"未绑定";
     inputs.append(el("div","row",describe(i),el("p","",i.auth_configured?"已设置认证":"无认证"),
       link(target,"routes"),button("编辑",()=>edit(i,refresh),locked),
       button("删除",()=>remove("inbounds",i,data,refresh),locked,"danger")));
     const route = el("div","row",describe(i),el("b","",target));
     if (i.bound) route.append(button("解除绑定",()=>remove("routes",i,data,refresh),locked));
-    else route.append(button("绑定",()=>{
-      const choice = select([["","请选择出口"],["direct","DIRECT · 直连"]]);
+    if (!i.bound || data.outbounds.length) route.append(button(i.bound?"改绑":"绑定",()=>{
+      const choice = select([["","请选择出口"],["direct","DIRECT · 直连"],
+        ...data.outbounds.map(g=>[g.id,label(data.outbounds,g.id)])],i.bound?(group?.id||"direct"):"");
       choice.required = true;
-      editor("绑定路由","确认绑定",async()=>{
-        await api("routes","POST",{inbound_id:i.id,target:{kind:choice.value}});
+      editor("绑定路由",i.bound?"确认改绑":"确认绑定",async()=>{
+        const target = choice.value==="direct"?{kind:"direct"}:{kind:"outbound",id:Number(choice.value)};
+        await api(i.bound?"routes/"+i.id:"routes",i.bound?"PUT":"POST",{inbound_id:i.id,target});
         await refresh();
       }).append(describe(i),el("label","","出口",choice));
     },locked));
     routes.append(route);
     const listening = i.bound && data.management==="running" && data.process==="running";
-    traffic.append(el("div","row",describe(i),el("span","badge",target),el("p","",listening?"监听中":"未监听")));
+    const row = el("div","row",describe(i),el("p","",listening?"监听中":"未监听"));
+    if (group) {
+      const jump = link(target,"groups");
+      jump.onclick = ()=>sessionStorage.setItem("focusGroup",group.id);
+      row.append(jump,el("p","grow",listening?(group.current_node_id?label(data.nodes,group.current_node_id)+" · 未检测":"选择未知"):"—"));
+      if (listening && group.node_ids.length>1) row.append(button("切换节点",()=>choose(group,data,refresh)));
+    } else row.append(el("span","badge",target));
+    traffic.append(row);
   }
 }

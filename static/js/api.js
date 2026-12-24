@@ -11,7 +11,7 @@ export async function api(path, method = "GET", body) {
   }
   if (response.status === 204) return;
   const data = await response.json();
-  if (!response.ok) throw Error(data.error?.message || "操作失败");
+  if (!response.ok) throw Object.assign(Error(data.error?.message || "操作失败"),data.error);
   if (data.csrf_token) csrf = data.csrf_token;
   return data;
 }

@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import secrets
 import sqlite3
@@ -9,6 +10,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Literal
 
+import yaml
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,23 +18,37 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, ValidationError
 
+from . import mihomo, nodes
 from .mihomo import Problem
 from .runtime import Runtime
 from .services import (
     Delete,
     Inbound,
+    Outbound,
     Previews,
     Route,
     find,
+    group_plan,
     read,
+    save_group,
     save_inbound,
+    save_node,
     save_route,
+    snapshot,
 )
 from .storage import Auth, Model, Settings, Username, database, hasher, save
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 API = "/api/v1"
 COOKIE = "ph_session"
+
+
+class NodeBody(Model):
+    yaml: str
+
+
+class Selection(Model):
+    node_id: int = Field(gt=0)
 
 
 class Confirm(Model):
@@ -70,7 +86,7 @@ def valid_password(auth, password):
 
 def create_app(root: Path, config: Settings):
     root = root.resolve()
-    previews = Previews()
+    previews = Previews(root / "bin/mihomo")
 
     @asynccontextmanager
     async def lifespan(app):
@@ -112,6 +128,7 @@ def create_app(root: Path, config: Settings):
 
     @app.exception_handler(Problem)
     async def problem(request, exc):
+        event("操作失败 " + exc.error["code"])
         return JSONResponse({"error": exc.error}, status_code=exc.status)
 
     @app.middleware("http")
@@ -152,7 +169,27 @@ def create_app(root: Path, config: Settings):
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
-        return error(422, "invalid_input", "请检查输入的字段和格式")
+        field = ".".join(
+            str(i)
+            for i in exc.errors()[0]["loc"][1:]
+            if isinstance(i, int)
+            or i
+            in {
+                "name",
+                "kind",
+                "listen",
+                "port",
+                "auth",
+                "node_ids",
+                "default_node_id",
+                "target",
+                "inbound_id",
+                "yaml",
+                "node_id",
+                "confirm",
+            }
+        )
+        return error(422, "invalid_input", f"请检查 {field or '输入'} 的值和格式")
 
     @app.exception_handler(sqlite3.Error)
     @app.exception_handler(OSError)
@@ -192,6 +229,9 @@ def create_app(root: Path, config: Settings):
     @app.delete(API + "/session")
     async def logout(request: Request):
         sessions.pop(request.state.sid, None)
+        previews.pending = {
+            k: v for k, v in previews.pending.items() if v[0] != request.state.sid
+        }
         event("管理员已退出")
         response = Response(status_code=204)
         response.delete_cookie(COOKIE)
@@ -217,6 +257,7 @@ def create_app(root: Path, config: Settings):
         save(root / "settings.json", updated)
         config = updated
         sessions.clear()
+        previews.pending.clear()
         event("账号已更新，全部会话已注销")
         response = Response(status_code=204)
         response.delete_cookie(COOKIE)
@@ -288,6 +329,114 @@ def create_app(root: Path, config: Settings):
         event(f"保存路由 #{body.inbound_id}")
         return result
 
+    @app.post(API + "/nodes/validate")
+    def validate_node(body: NodeBody):
+        runtime.stopped()
+        return nodes.public(nodes.checked(root, body.yaml)) | {"valid": True}
+
+    @app.post(API + "/nodes", status_code=201)
+    def create_node(body: NodeBody):
+        return edit_node(None, body)
+
+    @app.put(API + "/nodes/{key}")
+    def edit_node(key: int, body: NodeBody):
+        runtime.stopped()
+        node = nodes.checked(root, body.yaml)
+        with database(root) as db:
+            result = save_node(db, node, key)
+        previews.pending.clear()
+        event(f"保存自建节点 #{result['id']}")
+        return result
+
+    @app.get(API + "/nodes")
+    def list_nodes(
+        name: str = "", source: str = "", protocol: str = "", health: str = ""
+    ):
+        items = [
+            n
+            for n in read(root)["nodes"]
+            if name.casefold() in n["name"].casefold()
+            and (
+                not source
+                or source in (str(n["subscription_id"]), n["source_name"] or "custom")
+            )
+            and (not protocol or n["type"] == protocol)
+            and (not health or n["health"] == health)
+        ]
+        return {"items": items}
+
+    @app.get(API + "/nodes/{key}")
+    def node_detail(key: int, include_yaml: bool = False):
+        with database(root) as db:
+            db.execute("BEGIN")
+            item = find(snapshot(db)["nodes"], key)
+            if include_yaml and item["subscription_id"] is None:
+                params = db.execute(
+                    "SELECT params_json FROM node WHERE id=?", (key,)
+                ).fetchone()[0]
+                item["yaml"] = yaml.safe_dump(
+                    {"name": item["name"], **json.loads(params)},
+                    allow_unicode=True,
+                    sort_keys=False,
+                )
+            return item
+
+    @app.post(API + "/outbounds", status_code=201)
+    def create_group(request: Request, body: Outbound):
+        return edit_group(request, None, body)
+
+    @app.put(API + "/outbounds/{key}")
+    def edit_group(request: Request, key: int, body: Outbound):
+        runtime.stopped()
+        with database(root) as db:
+            data = snapshot(db)
+            _, changes = group_plan(data, body, key)
+            if changes:
+                return previews.create(
+                    request.state.sid, data, Delete(resource="outbounds", id=key), body
+                )
+            result = save_group(db, body, key)
+        previews.pending.clear()
+        event(f"保存手动出口 #{result['id']}")
+        return result
+
+    @app.put(API + "/outbounds/{key}/selection")
+    def selection(key: int, body: Selection):
+        group = find(read(root)["outbounds"], key)
+        node = body.node_id
+        if group["kind"] != "manual" or node not in group["node_ids"]:
+            raise Problem("请从手动出口的节点池中选择")
+        applied = bool(runtime.running and group["inbound_ids"])
+        if applied:
+            if not runtime.alive():
+                raise Problem("内核进程不可用", "core_unavailable", 503)
+            mihomo.switch(runtime.control_args, group, node)
+        current = node if applied else None
+        try:
+            with database(root) as db:
+                db.execute(
+                    "UPDATE outbound SET default_node_id=? WHERE id=?", (node, key)
+                )
+        except sqlite3.Error:
+            event(f"出口 #{key} 默认节点保存失败")
+            raise Problem(
+                "已切换，默认节点保存失败" if applied else "默认节点保存失败",
+                "persistence_failed",
+                500,
+                applied=applied,
+                persisted=False,
+                current_node_id=current,
+                default_node_id=group["default_node_id"],
+            ) from None
+        previews.pending.clear()
+        event(f"出口 #{key} 已{'切换至' if applied else '设置默认'}节点 #{node}")
+        return {
+            "current_node_id": current,
+            "default_node_id": node,
+            "applied": applied,
+            "persisted": True,
+        }
+
     @app.post(API + "/deletions/preview")
     def preview(request: Request, body: Delete):
         runtime.stopped()
@@ -299,7 +448,7 @@ def create_app(root: Path, config: Settings):
         with database(root) as db:
             result = previews.consume(request.state.sid, token, db)
         previews.pending.clear()
-        event("已确认删除")
+        event("已确认变更")
         return result
 
     @app.delete(API + "/previews/{token}", status_code=204)
@@ -308,9 +457,11 @@ def create_app(root: Path, config: Settings):
         return Response(status_code=204)
 
     @app.get(API + "/{resource}/{key:int}")
-    def detail(resource: Literal["inbounds", "routes"], key: int):
+    def detail(resource: Literal["inbounds", "routes", "outbounds"], key: int):
         return find(
-            read(root)[resource], key, "inbound_id" if resource == "routes" else "id"
+            (runtime.status() if resource == "outbounds" else read(root))[resource],
+            key,
+            "inbound_id" if resource == "routes" else "id",
         )
 
     @app.get(API + "/events")
@@ -318,8 +469,12 @@ def create_app(root: Path, config: Settings):
         return {"items": list(events)[: max(0, limit)]}
 
     @app.get(API + "/{resource}")
-    def listing(resource: Literal["inbounds", "routes"]):
-        return {"items": read(root)[resource]}
+    def listing(resource: Literal["inbounds", "routes", "outbounds"]):
+        return {
+            "items": (runtime.status() if resource == "outbounds" else read(root))[
+                resource
+            ]
+        }
 
     @app.get("/")
     async def index():

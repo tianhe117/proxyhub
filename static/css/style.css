@@ -121,3 +121,27 @@ dialog select {width:100%}
   .row>.grow {flex-basis:100%}
   .row button,.bar button {min-height:42px}
 }
+.row,.bar,dialog,.member {overflow-wrap:anywhere}
+.row a,.row .badge {max-width:100%}
+details p {white-space:pre-line}
+summary {cursor:pointer;font-weight:600}
+textarea {resize:vertical;font-family:monospace}
+.filters,.columns {display:grid;grid-template-columns:2fr repeat(3,1fr);gap:10px;margin-top:14px}
+.empty {margin-top:18px}
+dialog.large {width:min(94vw,920px)}
+.columns {grid-template-columns:1fr 1fr;gap:20px}
+.columns>div {min-width:0}
+.columns h2 {font-size:14px}
+.member {display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line);padding:8px 0}
+.member button {padding:6px 9px}
+.member .grow {min-width:0}
+.member[draggable] {cursor:grab}
+dialog .bar {margin-top:10px}
+@media(max-width:720px){
+  .filters {grid-template-columns:1fr 1fr;gap:4px 8px}
+  .columns {grid-template-columns:1fr}
+  .columns>div>div {max-height:34dvh;overflow:auto}
+  .member button {padding:6px;min-height:42px}
+  .member {gap:4px}
+  nav a {min-width:0;flex:auto}
+}

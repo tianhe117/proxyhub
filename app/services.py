@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from . import nodes
 from .mihomo import Problem
 from .storage import Model, Username, database
 
@@ -61,7 +62,16 @@ class Inbound(Model):
 
 
 class Target(Model):
-    kind: Literal["direct"]
+    kind: Literal["direct", "outbound"]
+    id: int | None = Field(None, gt=0)
+
+    @model_validator(mode="after")
+    def check_reference(self):
+        if (self.kind == "direct" and "id" in self.model_fields_set) or (
+            self.kind == "outbound" and not self.id
+        ):
+            raise ValueError()
+        return self
 
 
 class Route(Model):
@@ -70,7 +80,7 @@ class Route(Model):
 
 
 class Delete(Model):
-    resource: Literal["inbounds", "routes"]
+    resource: Literal["inbounds", "routes", "nodes", "outbounds"]
     id: int = Field(gt=0)
 
 
@@ -113,7 +123,40 @@ def snapshot(db, private=False):
             target=targets.get(row["id"]),
         )
         entries.append(entry)
-    return {"routes": routes, "inbounds": entries, "nodes": [], "outbounds": []}
+    pool = []
+    for row in db.execute(
+        "SELECT n.*,s.name AS source_name FROM node n LEFT JOIN subscription s ON s.id=n.subscription_id ORDER BY n.id"
+    ):
+        item = dict(row)
+        params = json.loads(item.pop("params_json"))
+        if private:
+            nodes.validate(params | {"name": item["name"]})
+            item["params"] = params
+        item.update(nodes.public(params | {"name": item["name"]}))
+        item.update(health="unknown", delay_ms=None, checked_at=None, error=None)
+        pool.append(item)
+    groups = {}
+    for row in db.execute("SELECT * FROM outbound ORDER BY id"):
+        groups[row["id"]] = dict(
+            row,
+            node_ids=[],
+            inbound_ids=[],
+            current_node_id=None,
+            all_unavailable=False,
+        )
+    for group, node in db.execute(
+        "SELECT outbound_id,node_id FROM member ORDER BY position"
+    ):
+        groups[group]["node_ids"].append(node)
+    for i, target in targets.items():
+        if "id" in target:
+            groups[target["id"]]["inbound_ids"].append(i)
+    return {
+        "routes": routes,
+        "inbounds": entries,
+        "nodes": pool,
+        "outbounds": list(groups.values()),
+    }
 
 
 def read(root, private=False):
@@ -155,59 +198,192 @@ def save_inbound(db, web, body, key):
 def save_route(db, body, key):
     if key is not None and body.inbound_id != key:
         raise Problem("不能更换入口")
-    item = find(snapshot(db)["inbounds"], body.inbound_id)
+    data = snapshot(db)
+    item = find(data["inbounds"], body.inbound_id)
+    if body.target.id is not None:
+        find(data["outbounds"], body.target.id)
     if item["bound"] != (key is not None):
         raise Problem("路由已变化，请刷新", "state_conflict", 409)
     db.execute(
-        "INSERT OR REPLACE INTO route VALUES(?,?,NULL)",
-        (body.inbound_id, body.target.kind),
+        "INSERT OR REPLACE INTO route VALUES(?,?,?)",
+        (body.inbound_id, body.target.kind, body.target.id),
     )
-    return body.model_dump()
+    return body.model_dump(exclude_none=True)
 
 
-def impact(data, body):
-    item = find(data["inbounds"], body.id)
-    if body.resource == "routes" and not item["bound"]:
-        raise Problem("路由不存在", "not_found", 404)
+class Outbound(Model):
+    name: Username
+    kind: Literal["manual"] = "manual"
+    node_ids: list[int] = Field(min_length=1)
+    default_node_id: int | None = None
+
+
+def editable_node(data, key):
+    item = find(data["nodes"], key)
+    if item["subscription_id"] is not None:
+        raise Problem("订阅节点只读")
+    return item
+
+
+def save_node(db, node, key):
+    name = node.pop("name")
+    params = json.dumps(node, ensure_ascii=False)
+    if key is None:
+        key = db.execute(
+            "INSERT INTO node(name,params_json) VALUES(?,?)", (name, params)
+        ).lastrowid
+    else:
+        editable_node(snapshot(db), key)
+        db.execute(
+            "UPDATE node SET name=?, params_json=? WHERE id=?", (name, params, key)
+        )
+    return find(snapshot(db)["nodes"], key)
+
+
+def group_plan(data, body, key):
+    old = find(data["outbounds"], key) if key is not None else None
+    ids = body.node_ids
+    if len(ids) != len(set(ids)) or not set(ids) <= {n["id"] for n in data["nodes"]}:
+        raise Problem("节点池存在重复或无效成员")
+    default = body.default_node_id
+    if default is not None and default not in ids:
+        raise Problem("默认节点必须属于节点池")
+    previous = old["default_node_id"] if old else None
+    if default is None:
+        default = previous if previous in ids else ids[0]
+    changes = []
+    if old and previous not in ids:
+        changes.append({"outbound_id": key, "from": previous, "to": default})
+    return default, changes
+
+
+def save_group(db, body, key):
+    default, _ = group_plan(snapshot(db), body, key)
+    if key is None:
+        key = db.execute(
+            "INSERT INTO outbound(name,kind,default_node_id) VALUES(?,?,?)",
+            (body.name, body.kind, default),
+        ).lastrowid
+    else:
+        db.execute(
+            "UPDATE outbound SET name=?,default_node_id=? WHERE id=?",
+            (body.name, default, key),
+        )
+        db.execute("DELETE FROM member WHERE outbound_id=?", (key,))
+    db.executemany(
+        "INSERT INTO member VALUES(?,?,?)",
+        [(key, n, i) for i, n in enumerate(body.node_ids, 1)],
+    )
+    return find(snapshot(db)["outbounds"], key)
+
+
+def impact(data, body, edit=None):
+    removed = []
+    groups = []
+    affected = []
+    routes = []
+    changes = []
+    if edit:
+        _, changes = group_plan(data, edit, body.id)
+        affected = [body.id]
+    elif body.resource == "nodes":
+        node = editable_node(data, body.id)
+        removed.append({"id": body.id, "name": node["name"]})
+        for group in data["outbounds"]:
+            if body.id not in group["node_ids"]:
+                continue
+            affected.append(group["id"])
+            members = [n for n in group["node_ids"] if n != body.id]
+            if not members:
+                groups.append(group["id"])
+            elif group["default_node_id"] == body.id:
+                changes.append(
+                    {"outbound_id": group["id"], "from": body.id, "to": members[0]}
+                )
+    elif body.resource == "outbounds":
+        find(data["outbounds"], body.id)
+        groups = [body.id]
+        affected = groups
+    else:
+        item = find(data["inbounds"], body.id)
+        if body.resource == "routes" and not item["bound"]:
+            raise Problem("路由不存在", "not_found", 404)
+        if item["bound"]:
+            routes = [body.id]
+    routes.extend(
+        r["inbound_id"] for r in data["routes"] if r["target"].get("id") in groups
+    )
     return {
-        "action": "delete_" + body.resource.removesuffix("s"),
-        "removed_route_inbound_ids": [body.id] if item["bound"] else [],
-        "removed_outbound_ids": [],
-        "default_changes": [],
-        "counts": {"added": 0, "changed": 0, "removed": 0, "skipped": 0},
-        "nodes": {"added": [], "changed": [], "removed": [], "skipped": []},
+        "action": "edit_outbound"
+        if edit
+        else "delete_" + body.resource.removesuffix("s"),
+        "removed_route_inbound_ids": routes,
+        "removed_outbound_ids": groups,
+        "affected_outbound_ids": affected,
+        "default_changes": changes,
+        "counts": {"added": 0, "changed": 0, "removed": len(removed), "skipped": 0},
+        "nodes": {"added": [], "changed": [], "removed": removed, "skipped": []},
+    }
+
+
+def apply_delete(db, body, result):
+    for key in result["removed_outbound_ids"]:
+        db.execute("DELETE FROM outbound WHERE id=?", (key,))
+    for change in result["default_changes"]:
+        db.execute(
+            "UPDATE outbound SET default_node_id=? WHERE id=?",
+            (change["to"], change["outbound_id"]),
+        )
+    if body.resource == "nodes":
+        db.execute("DELETE FROM member WHERE node_id=?", (body.id,))
+        db.execute("DELETE FROM node WHERE id=?", (body.id,))
+    elif body.resource == "inbounds":
+        db.execute("DELETE FROM inbound WHERE id=?", (body.id,))
+    elif body.resource == "routes":
+        db.execute("DELETE FROM route WHERE inbound_id=?", (body.id,))
+    return {
+        "removed_routes": len(result["removed_route_inbound_ids"]),
+        "removed_inbounds": int(body.resource == "inbounds"),
+        "removed_outbounds": len(result["removed_outbound_ids"]),
+        "removed_nodes": len(result["nodes"]["removed"]),
     }
 
 
 class Previews:
-    def __init__(self):
+    def __init__(self, binary):
         self.pending = {}
+        self.binary = binary
 
-    def create(self, sid, data, body):
+    def version(self):
+        try:
+            info = self.binary.stat()
+            return info.st_ino, info.st_mtime_ns, info.st_size
+        except FileNotFoundError:
+            return None
+
+    def create(self, sid, data, body, edit=None):
         now = time.monotonic()
         self.pending = {k: v for k, v in self.pending.items() if v[1] > now}
-        result = impact(data, body)
+        result = impact(data, body, edit)
         token = secrets.token_urlsafe()
-        self.pending[token] = sid, now + 600, body, result
+        self.pending[token] = sid, now + 600, body, result, edit, self.version()
         return result | {"preview_token": token}
 
     def consume(self, sid, token, db=None):
         stale = Problem("预览已失效，请重新预览", "preview_stale", 409)
         if token not in self.pending or self.pending[token][0] != sid:
             raise stale
-        _, expires, body, result = self.pending.pop(token)
+        _, expires, body, result, edit, version = self.pending.pop(token)
         if db is None:
             return
         db.execute("BEGIN IMMEDIATE")
-        if expires <= time.monotonic() or result != impact(snapshot(db), body):
+        if (
+            expires <= time.monotonic()
+            or version != self.version()
+            or result != impact(snapshot(db), body, edit)
+        ):
             raise stale
-        sql = (
-            "DELETE FROM inbound WHERE id=?"
-            if body.resource == "inbounds"
-            else "DELETE FROM route WHERE inbound_id=?"
-        )
-        db.execute(sql, (body.id,))
-        return {
-            "removed_routes": len(result["removed_route_inbound_ids"]),
-            "removed_inbounds": int(body.resource == "inbounds"),
-        }
+        if edit:
+            save_group(db, edit, body.id)
+            return {"changed_outbounds": 1}
+        return apply_delete(db, body, result)

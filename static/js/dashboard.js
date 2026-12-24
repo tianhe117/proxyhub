@@ -1,6 +1,8 @@
 import {api} from "./api.js";
 
 import {byId,el,link,button} from "./ui.js";
+import {renderGroups} from "./outbounds.js";
+import {renderNodes} from "./nodes.js";
 import {renderInputs} from "./inbounds.js";
 
 let revision = 0;
@@ -41,6 +43,14 @@ export async function refresh() {
   byId("controls").replaceChildren(actions);
   if (status.last_error || status.control==="error") byId("controls").append(el("p","danger",status.last_error || "控制接口查询异常"),link("查看入站","inputs"));
   renderInputs(status,locked,refresh);
+  if (!byId("pool").hidden) renderNodes(status,locked,refresh,core);
+  renderGroups(status,locked,refresh);
+  if (location.hash==="#groups" && sessionStorage.focusGroup) {
+    const row = byId("group-"+sessionStorage.focusGroup);
+    row?.querySelector("details")?.setAttribute("open","");
+    row?.scrollIntoView({block:"center"});
+    sessionStorage.removeItem("focusGroup");
+  }
   text("management", "在线");
   const {listen, port} = settings.web;
   text("address", (listen.includes(":") ? "[" + listen + "]" : listen) + ":" + port);

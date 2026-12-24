@@ -214,9 +214,16 @@ class Runtime:
         control = None
         if args and self.alive():
             try:
-                mihomo.control(*args, "/version")
+                proxies = mihomo.control(*args, "/proxies")["proxies"]
                 control = "ok"
-            except Problem:
+                for group in data["outbounds"]:
+                    if group["inbound_ids"]:
+                        group["current_node_id"] = mihomo.current(
+                            group, proxies.get(f"out-{group['id']}", {})
+                        )
+                        if group["current_node_id"] is None:
+                            control = "error"
+            except (Problem, KeyError, TypeError, AttributeError):
                 control = "error"
         if generation != self.generation:
             return self.status()

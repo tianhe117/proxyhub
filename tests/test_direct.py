@@ -1,30 +1,8 @@
-import os
 import socket
 import uuid
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
-from test_foundation import api, signin
-
-from app.api import create_app
-from app.storage import initialize
-
-
-@pytest.fixture
-def gateway(tmp_path):
-    binary = os.getenv("MIHOMO")
-    if not binary:
-        pytest.skip("set MIHOMO for integration tests")
-    with initialize(tmp_path) as config:
-        (tmp_path / "bin/mihomo").symlink_to(Path(binary).resolve())
-        with TestClient(
-            create_app(tmp_path, config), headers={"origin": "http://testserver"}
-        ) as client:
-            signin(client)
-            client.base_url = "http://testserver" + api + "/"
-            yield client
 
 
 def port():
@@ -130,3 +108,32 @@ def test_routes(gateway):
             assert c.post(url + "/confirm").status_code == 200
             assert not c.get("routes").json()["items"]
         assert c.post(url + "/confirm").status_code == 409
+
+
+def test_auto_start(tmp_path):
+    import os
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+    from test_foundation import api, signin
+
+    from app.api import create_app
+    from app.storage import initialize
+
+    if not os.getenv("MIHOMO"):
+        pytest.skip("requires MIHOMO")
+    with initialize(tmp_path) as config:
+        (tmp_path / "bin/mihomo").symlink_to(Path(os.environ["MIHOMO"]).resolve())
+        for first in (True, False):
+            with TestClient(
+                create_app(tmp_path, config), headers={"origin": "http://testserver"}
+            ) as c:
+                signin(c)
+                c.base_url = "http://testserver" + api + "/"
+                if first:
+                    bind(c, inbound(c))
+                    start(c)
+                    assert c.post("runtime/stop").status_code == 200
+                else:
+                    assert c.get("status").json()["management"] == "running"
+        assert not (tmp_path / "runtime/process.json").exists()
