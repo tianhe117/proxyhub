@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from . import nodes
+from . import nodes, subscriptions
 from .mihomo import Problem
 from .storage import Model, Username, database
 
@@ -80,7 +80,7 @@ class Route(Model):
 
 
 class Delete(Model):
-    resource: Literal["inbounds", "routes", "nodes", "outbounds"]
+    resource: Literal["inbounds", "routes", "nodes", "outbounds", "subscriptions"]
     id: int = Field(gt=0)
 
 
@@ -151,7 +151,16 @@ def snapshot(db, private=False):
     for i, target in targets.items():
         if "id" in target:
             groups[target["id"]]["inbound_ids"].append(i)
+    sources = []
+    for row in db.execute(
+        "SELECT s.*, (SELECT count(*) FROM node WHERE subscription_id=s.id) AS node_count FROM subscription s ORDER BY id"
+    ):
+        item = dict(row)
+        item.pop("url")
+        item["url_masked"] = "https://••••"
+        sources.append(item)
     return {
+        "subscriptions": sources,
         "routes": routes,
         "inbounds": entries,
         "nodes": pool,
@@ -282,7 +291,7 @@ def save_group(db, body, key):
     return find(snapshot(db)["outbounds"], key)
 
 
-def impact(data, body, edit=None):
+def impact(data, body, edit=None, diff=None):
     removed = []
     groups = []
     affected = []
@@ -291,19 +300,33 @@ def impact(data, body, edit=None):
     if edit:
         _, changes = group_plan(data, edit, body.id)
         affected = [body.id]
-    elif body.resource == "nodes":
-        node = editable_node(data, body.id)
-        removed.append({"id": body.id, "name": node["name"]})
+    elif body.resource in ("nodes", "subscriptions"):
+        if body.resource == "nodes":
+            node = editable_node(data, body.id)
+            removed.append({"id": body.id, "name": node["name"]})
+        elif diff:
+            removed = diff["removed"]
+        else:
+            removed = [
+                {"id": n["id"], "name": n["name"]}
+                for n in data["nodes"]
+                if n["subscription_id"] == body.id
+            ]
+        ids = {n["id"] for n in removed}
         for group in data["outbounds"]:
-            if body.id not in group["node_ids"]:
+            if ids.isdisjoint(group["node_ids"]):
                 continue
             affected.append(group["id"])
-            members = [n for n in group["node_ids"] if n != body.id]
+            members = [n for n in group["node_ids"] if n not in ids]
             if not members:
                 groups.append(group["id"])
-            elif group["default_node_id"] == body.id:
+            elif group["default_node_id"] in ids:
                 changes.append(
-                    {"outbound_id": group["id"], "from": body.id, "to": members[0]}
+                    {
+                        "outbound_id": group["id"],
+                        "from": group["default_node_id"],
+                        "to": members[0],
+                    }
                 )
     elif body.resource == "outbounds":
         find(data["outbounds"], body.id)
@@ -323,13 +346,18 @@ def impact(data, body, edit=None):
     def label(resource, key):
         item = find(data[resource], key)
         source = f" · {item['source_name'] or '自建'}" if resource == "nodes" else ""
-        return f"{item['name']}{source} #{key}"
+        name = "[链接已隐藏]" if "://" in item["name"] else item["name"]
+        return f"{name}{source} #{key}"
 
     target = label("inbounds" if body.resource == "routes" else body.resource, body.id)
     action = (
         "修改节点池" if edit else "解除绑定" if body.resource == "routes" else "删除"
     )
+    if diff:
+        action = "同步"
     lines = [f"{action}「{target}」？"]
+    if body.resource == "subscriptions":
+        lines.append(f"将移除 {len(removed)} 个节点")
     for key in affected:
         lines.append(
             ("删除出站" if key in groups else "更新成员")
@@ -346,15 +374,20 @@ def impact(data, body, edit=None):
         lines.append(f"移除路由 · {label('inbounds', key)} → {dest}")
     return {
         "summary": "\n".join(lines),
-        "action": "edit_outbound"
+        "action": "sync_subscription"
+        if diff
+        else "edit_outbound"
         if edit
         else "delete_" + body.resource.removesuffix("s"),
         "removed_route_inbound_ids": routes,
         "removed_outbound_ids": groups,
         "affected_outbound_ids": affected,
         "default_changes": changes,
-        "counts": {"added": 0, "changed": 0, "removed": len(removed), "skipped": 0},
-        "nodes": {"added": [], "changed": [], "removed": removed, "skipped": []},
+        "counts": {k: len(v) for k, v in diff.items()}
+        if diff
+        else {"added": 0, "changed": 0, "removed": len(removed), "skipped": 0},
+        "nodes": diff
+        or {"added": [], "changed": [], "removed": removed, "skipped": []},
     }
 
 
@@ -366,9 +399,12 @@ def apply_delete(db, body, result):
             "UPDATE outbound SET default_node_id=? WHERE id=?",
             (change["to"], change["outbound_id"]),
         )
-    if body.resource == "nodes":
-        db.execute("DELETE FROM member WHERE node_id=?", (body.id,))
-        db.execute("DELETE FROM node WHERE id=?", (body.id,))
+    if body.resource in ("nodes", "subscriptions"):
+        for item in result["nodes"]["removed"]:
+            db.execute("DELETE FROM member WHERE node_id=?", (item["id"],))
+            db.execute("DELETE FROM node WHERE id=?", (item["id"],))
+        if result["action"] == "delete_subscription":
+            db.execute("DELETE FROM subscription WHERE id=?", (body.id,))
     elif body.resource == "inbounds":
         db.execute("DELETE FROM inbound WHERE id=?", (body.id,))
     elif body.resource == "routes":
@@ -393,29 +429,45 @@ class Previews:
         except FileNotFoundError:
             return None
 
-    def create(self, sid, data, body, edit=None):
+    def create(self, sid, data, body, edit=None, sync=None):
         now = time.monotonic()
         self.pending = {k: v for k, v in self.pending.items() if v[1] > now}
-        result = impact(data, body, edit)
+        result = impact(data, body, edit, sync[0] if sync else None)
         token = secrets.token_urlsafe()
-        self.pending[token] = sid, now + 600, body, result, edit, self.version()
-        return result | {"preview_token": token}
+        self.pending[token] = sid, now + 600, body, result, edit, self.version(), sync
+        safe_nodes = {
+            kind: [
+                item | {"name": "[链接已隐藏]"}
+                if "://" in (item["name"] or "")
+                else item
+                for item in items
+            ]
+            for kind, items in result["nodes"].items()
+        }
+        return result | {"preview_token": token, "nodes": safe_nodes}
+
+    def discard(self, token):
+        self.pending.pop(token, None)
 
     def consume(self, sid, token, db=None):
         stale = Problem("预览已失效，请重新预览", "preview_stale", 409)
         if token not in self.pending or self.pending[token][0] != sid:
             raise stale
-        _, expires, body, result, edit, version = self.pending.pop(token)
+        _, expires, body, result, edit, version, sync = self.pending.pop(token)
         if db is None:
             return
         db.execute("BEGIN IMMEDIATE")
         if (
             expires <= time.monotonic()
             or version != self.version()
-            or result != impact(snapshot(db), body, edit)
+            or result != impact(snapshot(db), body, edit, sync[0] if sync else None)
         ):
             raise stale
         if edit:
             save_group(db, edit, body.id)
             return body, {"changed_outbounds": 1}
-        return body, apply_delete(db, body, result)
+        counts = apply_delete(db, body, result)
+        if sync:
+            subscriptions.commit(db, body.id, sync[1])
+            counts.update(result["counts"])
+        return body, counts

@@ -1,3 +1,4 @@
+import {renderSubscriptions} from "./subscriptions.js";
 import {api} from "./api.js";
 import {renderLogs} from "./logs.js";
 import {byId,el,link,button} from "./ui.js";
@@ -42,6 +43,7 @@ export async function refresh() {
   }
   byId("controls").replaceChildren(actions);
   if (status.last_error || status.control==="error") byId("controls").append(el("p","danger",status.last_error || "控制接口查询异常"),link("查看入站","inputs"));
+  if (!byId("subscriptions").hidden) renderSubscriptions(status,locked,refresh,core);
   renderInputs(status,locked,refresh);
   if (!byId("pool").hidden) renderNodes(status,locked,refresh,core);
   renderGroups(status,locked,refresh);

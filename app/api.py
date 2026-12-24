@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, ValidationError
 
-from . import mihomo, nodes
+from . import mihomo, nodes, subscriptions
 from .mihomo import Problem
 from .runtime import Runtime
 from .services import (
@@ -132,6 +132,8 @@ def create_app(root: Path, config: Settings):
         action = {"start": "内核启动", "stop": "内核停止", "restart": "内核重启"}.get(
             request.path_params.get("action"), "操作"
         )
+        if request.scope["endpoint"] is sync_preview:
+            action = f"订阅 #{int(request.path_params['key'])} 同步"
         if request.scope["endpoint"] is selection:
             action = f"出站 #{int(request.path_params['key'])} 节点选择"
         event(f"{action}失败 · {exc.log_message}")
@@ -288,6 +290,7 @@ def create_app(root: Path, config: Settings):
             return error(422, "invalid_input", "请检查 HTTPS 地址、间隔、超时和状态码")
         save(root / "settings.json", updated)
         config = updated
+        previews.pending.clear()
         event("设置已保存")
         return updated.public() | {"effective": "next_start"}
 
@@ -333,6 +336,63 @@ def create_app(root: Path, config: Settings):
             result = save_route(db, body, key)
         previews.pending.clear()
         event(f"保存路由 #{body.inbound_id}")
+        return result
+
+    @app.post(API + "/subscriptions", status_code=201)
+    def create_subscription(body: subscriptions.Subscription):
+        return edit_subscription(None, body)
+
+    @app.put(API + "/subscriptions/{key}")
+    def edit_subscription(key: int, body: subscriptions.Subscription):
+        runtime.stopped()
+        with database(root) as db:
+            key = subscriptions.save(db, body, key)
+            result = find(snapshot(db)["subscriptions"], key)
+        previews.pending.clear()
+        event(f"保存订阅 #{key}")
+        return result
+
+    @app.post(API + "/subscriptions/{key}/refresh")
+    async def refresh_subscription(key: int):
+        with database(root) as db:
+            url = subscriptions.get(db, key).url
+        version = (await asyncio.to_thread(runtime.core))["version"]
+        usage = await subscriptions.download(url, version, refresh=True)
+        with database(root) as db:
+            if not db.execute(
+                "UPDATE subscription SET upload_bytes=?,download_bytes=?,total_bytes=?,expires_at=?,refreshed_at=? WHERE id=? AND url=?",
+                (*usage, int(time.time()), key, url),
+            ).rowcount:
+                raise Problem("订阅已变化，请重新刷新", "state_conflict", 409)
+            result = find(snapshot(db)["subscriptions"], key)
+        event(f"刷新订阅 #{key}")
+        return result
+
+    @app.post(API + "/subscriptions/{key}/sync-preview")
+    async def sync_preview(key: int, request: Request):
+        runtime.stopped()
+        with database(root) as db:
+            source = subscriptions.get(db, key)
+        binary = previews.version()
+        core = await asyncio.to_thread(runtime.core)
+        if not core["installed"]:
+            raise Problem(core["error"], "core_unavailable", 503)
+        text = await subscriptions.download(source.url, core["version"])
+        checked = await asyncio.to_thread(subscriptions.candidates, root, source, text)
+        if binary != previews.version():
+            raise Problem("内核已变化，请重新同步", "preview_stale", 409)
+        with database(root) as db:
+            sync = subscriptions.diff(db, key, checked)
+            result = previews.create(
+                request.state.sid,
+                snapshot(db),
+                Delete(resource="subscriptions", id=key),
+                sync=sync,
+            )
+        asyncio.get_running_loop().call_later(
+            600, previews.discard, result["preview_token"]
+        )
+        event(f"订阅 #{key} 同步校验完成，跳过 {len(checked[2])} 项")
         return result
 
     @app.post(API + "/nodes/validate")
@@ -456,10 +516,15 @@ def create_app(root: Path, config: Settings):
         with database(root) as db:
             body, result = previews.consume(request.state.sid, token, db)
         previews.pending.clear()
-        if "changed_outbounds" in result:
+        if "added" in result:
+            event(
+                f"同步订阅 #{body.id} · 新增 {result['added']}，修改 {result['changed']}，删除 {result['removed']}，跳过 {result['skipped']}"
+            )
+        elif "changed_outbounds" in result:
             event(f"更新出站 #{body.id} 的成员和默认节点")
         else:
             name = {
+                "subscriptions": "订阅",
                 "inbounds": "入站",
                 "nodes": "节点",
                 "outbounds": "出站",
@@ -476,7 +541,9 @@ def create_app(root: Path, config: Settings):
         return Response(status_code=204)
 
     @app.get(API + "/{resource}/{key:int}")
-    def detail(resource: Literal["inbounds", "routes", "outbounds"], key: int):
+    def detail(
+        resource: Literal["inbounds", "routes", "outbounds", "subscriptions"], key: int
+    ):
         return find(
             (runtime.status() if resource == "outbounds" else read(root))[resource],
             key,
@@ -488,7 +555,7 @@ def create_app(root: Path, config: Settings):
         return {"items": list(events)[: max(0, limit)]}
 
     @app.get(API + "/{resource}")
-    def listing(resource: Literal["inbounds", "routes", "outbounds"]):
+    def listing(resource: Literal["inbounds", "routes", "outbounds", "subscriptions"]):
         return {
             "items": (runtime.status() if resource == "outbounds" else read(root))[
                 resource

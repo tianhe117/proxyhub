@@ -73,6 +73,19 @@ export async function confirmPreview(preview) {
   if (!preview.summary) throw Error("缺少变更预览，请重启管理服务并刷新页面");
   const path = "previews/"+preview.preview_token;
   const dialog = el("dialog","card preview",el("h2","","变更预览"),el("p","",preview.summary));
+  if (preview.action.endsWith("_subscription")) {
+    const counts=el("div","bar");
+    dialog.prepend(counts);
+    for (const [key,title] of Object.entries({added:"新增",changed:"修改",removed:"删除",skipped:"跳过"})) {
+      const items=preview.nodes[key];
+      counts.append(el("span",key==="removed"?"danger":"badge",title+" "+items.length));
+      if (!items.length) continue;
+      const details=el("details","",el("summary","",title+" · "+items.length));
+      details.open=key==="removed"||key==="skipped";
+      for (const item of items) details.append(el("p","",[item.position?"第 "+item.position+" 项":"",item.name,item.id?"#"+item.id:"",item.reason,item.fields?.join("、")].filter(Boolean).join(" · ")));
+      dialog.append(details);
+    }
+  }
   const cancel = button("取消",()=>dialog.close());
   const approve = button("确认变更",()=>dialog.close("yes"),false,"primary");
   dialog.append(el("div","actions",cancel,approve));

@@ -62,7 +62,13 @@ def check(root, config, destination=None):
         except OSError:
             raise Problem("无法执行内核检查", "core_unavailable", 503) from None
         if result.returncode:
-            raise Problem("内核配置检查失败，请检查协议和认证参数", "invalid_config")
+            match = re.search(rb"\bproxy (\d+):", result.stdout + result.stderr)
+            problem = Problem(
+                "内核配置检查失败，请检查协议和认证参数", "invalid_config"
+            )
+            if match:
+                problem.proxy_index = int(match[1])
+            raise problem
         if destination:
             path.replace(destination)
 

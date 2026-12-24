@@ -75,6 +75,7 @@ proxyhub/                       # 仓库根目录
 │   ├── api.py                  # 登录会话、页面和 API 路由
 │   ├── storage.py              # 数据目录、单实例锁、设置和 SQLite
 │   ├── schema.sql              # 初始化表结构
+│   ├── nodes.py                # 共用 YAML 读取和独立性检查
 │   ├── subscriptions.py        # 订阅下载、筛选和节点校验
 │   ├── services.py             # 业务变更、影响预览和事务提交
 │   ├── mihomo.py               # 配置生成、CLI 和控制 API

@@ -155,3 +155,5 @@ dialog .bar {margin-top:10px}
   .tabs svg {display:none}
   .tabs a[aria-current] {background:white;color:var(--green);font-weight:600;box-shadow:0 1px 4px #23382e12}
 }
+.preview details {margin-top:14px}
+.preview .actions {position:sticky;bottom:0;background:white;padding:10px 0}

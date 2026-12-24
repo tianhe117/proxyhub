@@ -68,7 +68,7 @@ def check(root, browser):
         login(phone, url)
         phone.screenshot(path="/tmp/ph-phone.png")
         expect(desktop.locator("nav").get_by_role("link")).to_have_text(
-            ["仪表盘", "节点", "入站", "出站", "路由", "日志", "设置"]
+            ["仪表盘", "订阅", "节点", "入站", "出站", "路由", "日志", "设置"]
         )
         for section, panels, titles in (
             ("dashboard", ("overview", "traffic"), ["概览", "路由"]),

@@ -18,6 +18,7 @@ def action(page, name):
 def navigate(page, name):
     nav = page.locator("nav")
     if page.locator("#config").is_visible() and name in (
+        "订阅",
         "节点",
         "入站",
         "出站",
@@ -27,7 +28,9 @@ def navigate(page, name):
         if not page.locator("#config-tabs").is_visible():
             page.locator("#config").tap()
         nav = page.locator("#config-tabs")
-        expect(nav.get_by_role("link")).to_have_text(["节点", "入站", "出站", "路由"])
+        expect(nav.get_by_role("link")).to_have_text(
+            ["订阅", "节点", "入站", "出站", "路由"]
+        )
         expect(page.locator("#config")).to_have_attribute("aria-current", "page")
     nav.get_by_role("link", name=name, exact=True).click()
     expect(page.locator("h1")).to_have_text(name)
