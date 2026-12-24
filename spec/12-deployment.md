@@ -1,6 +1,6 @@
 # 12 部署与运维
 
-本章定义 V1.0 的发布包结构、安装步骤及验收方法。当前仓库处于设计阶段，应用、镜像和 wheel 尚未交付。以下命令面向完成实现后的发布包，尚未在两种环境中完成部署验收。单独复现内核能力请使用[02 第 2 节](02-mihomo-verification.md)。
+本章定义 V1.0 的发布包结构、安装步骤及验收方法。当前仓库已实现 A 批次，完整应用、镜像和 wheel 尚未交付。以下命令面向完成实现后的发布包，尚未在两种环境中完成部署验收。单独复现内核能力请使用[02 第 2 节](02-mihomo-verification.md)。
 
 ## 1. 部署选择与发布约定
 
@@ -12,7 +12,9 @@
 | 管理地址 | 默认所有 IPv4 接口的 8080 端口 | 相同 |
 | 应用入口 | 镜像内执行 `proxyhub --data-dir /data` | 虚拟环境的 `proxyhub --data-dir <绝对路径>` |
 
-计划发布目录包含 `compose.yaml`、`proxyhub-image.tar`、`wheelhouse/`、`requirements.lock` 和 `SHA256SUMS`。镜像归档包含 `proxyhub:1.0` 标签。锁文件包括应用和全部依赖的精确版本及哈希，wheelhouse 提供对应的 Python 3.12 amd64 兼容包。前端构建产物随应用打包，用户不需要单独启动前端服务。代理内核从管理页面安装。
+计划发布目录包含 `compose.yaml`、`proxyhub-image.tar`、`wheelhouse/`、`requirements.lock` 和 `SHA256SUMS`。镜像归档包含 `proxyhub:1.0` 标签。锁文件包括应用和全部依赖的精确版本及哈希，wheelhouse 提供对应的 Python 3.12 amd64 兼容包。
+
+发布时将 `app/`（含 `schema.sql`）与根目录的 `static/` 一同打入 wheel 和镜像。打包配置显式包含静态资源子目录，安装后保持 `app/` 与 `static/` 同级。运行数据 `data/` 不随包分发。FastAPI 同时提供页面与 API，无需 Node.js、npm、前端构建步骤或独立静态服务器。代理内核从管理页面安装。
 
 两种方式任选一种。不得同时操作同一数据目录。部署前确认宿主机时间正确、证书信任可用、数据目录可写且允许执行内核文件。管理端口仅对可信设备开放，首次登录后及时修改默认密码。内核控制端口只在本机使用，不发布到局域网。
 

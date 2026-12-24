@@ -55,11 +55,68 @@ Web 管理服务按 AUTH-01 默认监听 `0.0.0.0:8080`。内核控制接口只�
 | 设置与输入 | JSON 设置文件、PyYAML 安全加载与输出 | 设置可独立引导启动。节点按嵌套数据结构处理，保留协议扩展参数 |
 | 网络与进程 | HTTPX、`asyncio` 子进程与任务 | 分开访问订阅源、发行源和本机控制接口。启动 CLI 时传递参数列表，不拼接 shell 命令 |
 | 内核 | Mihomo 官方 Linux amd64 二进制 | 复用 CLI、监听器、代理组和 REST API，不维护内核分支或协议转换程序 |
-| 页面 | Vue 3、TypeScript、Vite | 一套响应式界面覆盖桌面和手机。发布包包含构建产物，运行时无需 Node.js 服务 |
+| 页面 | HTML、CSS、原生 JavaScript（ES Modules） | 桌面和手机共用一套响应式页面。FastAPI 直接提供静态文件，浏览器通过 Fetch 调用同源 API。开发和发布均无需前端编译 |
 | 登录与日志 | argon2-cffi、服务端内存会话、Python logging | 密码仅保存哈希，凭据变更可统一撤销会话。统一处理应用和内核日志脱敏 |
 | 验证 | pytest、受控本地节点、浏览器端到端测试 | 业务规则可脱离内核运行。涉及端口、切换和进程的场景使用真实二进制 |
 
 Python 3.12 是应用运行环境选择。02 的验证脚本运行于 Python 3.14.4，不能作为应用部署兼容性证据。交付前在目标 Python 环境验证依赖安装，并在 12 中给出 Ubuntu 20.04 amd64 的可复现安装步骤。
+
+### 3.1 项目目录结构
+
+以下是 V1.0 的目标结构。当前 A 批次的后端位于 `proxyhub/`，Vue 源码位于 `web/`。迁移后，仓库根目录下的 `app/`、`static/`、`data/` 分别存放后端代码、前端源文件和运行数据。后续模块随功能落地再创建。
+
+```text
+proxyhub/                       # 仓库根目录
+├── README.md                   # 开发、运行与测试说明
+├── pyproject.toml              # Python 依赖、命令入口和打包配置
+├── app/                        # 后端 Python 包
+│   ├── __init__.py
+│   ├── main.py                 # 命令入口和应用启动
+│   ├── api.py                  # 登录会话、页面和 API 路由
+│   ├── storage.py              # 数据目录、单实例锁、设置和 SQLite
+│   ├── schema.sql              # 初始化表结构
+│   ├── subscriptions.py        # 订阅下载、筛选和节点校验
+│   ├── services.py             # 业务变更、影响预览和事务提交
+│   ├── mihomo.py               # 配置生成、CLI 和控制 API
+│   ├── runtime.py              # 进程启停、状态和守护
+│   └── versions.py             # 内核安装、升级和恢复
+├── static/                     # 前端静态文件
+│   ├── login.html              # 登录页
+│   ├── index.html              # 管理界面、导航和各页内容区
+│   ├── css/
+│   │   └── style.css           # 桌面和手机共用样式
+│   ├── icons/                  # 本地 SVG
+│   └── js/
+│       ├── api.js              # Fetch、会话、CSRF 和错误处理
+│       ├── login.js            # 登录表单
+│       ├── app.js              # 管理页初始化、导航和退出
+│       ├── dashboard.js        # 仪表盘
+│       ├── subscriptions.js
+│       ├── nodes.js
+│       ├── inbounds.js
+│       ├── outbounds.js
+│       ├── routes.js
+│       └── settings.js         # 系统与账号设置
+├── tests/
+│   ├── test_foundation.py      # 基础服务测试
+│   ├── browser_smoke.py        # 桌面和手机视口测试
+│   ├── fixtures/               # 测试数据
+│   └── verification/           # 内核验证脚本
+├── spec/                       # 当前需求与设计
+├── docs/                       # 历史文档
+└── data/                       # 默认运行目录，自动生成，不入库
+    ├── settings.json
+    ├── proxyhub.sqlite3
+    ├── instance.lock
+    ├── bin/
+    ├── runtime/
+    ├── logs/
+    └── tmp/
+```
+
+命令名保留 `proxyhub`，入口指向 `app.main:main`。从源码运行时，根据 `app/main.py` 的位置找到仓库根目录，再读取 `static/`，不依赖启动时的工作目录。前后端源文件均纳入版本控制。运行数据默认写入当前工作目录下的 `./data/`，可通过 `--data-dir` 指定其他位置，详见第 5.2 节。
+
+第 4 章描述职责划分，多个职责可共用一个文件。
 
 ## 4. 模块与依赖方向
 
