@@ -19,7 +19,7 @@
 | supervisor.interval_s | 正整数，15 | 下次启动内核 |
 | health.url | HTTPS，默认 `https://www.gstatic.com/generate_204` | 下次启动内核 |
 | health.interval_s、health.timeout_s | 整数 60、5。分别为 10～3600、1～30 | 下次启动内核 |
-| health.expected_status、health.check_when_idle | 单个 HTTP 状态码 204、布尔 true | 下次启动内核 |
+| health.expected_status、health.check_when_idle | 单个 HTTP 状态码 204（100～599）、布尔 true | 下次启动内核 |
 
 设置保存与业务变更都在停止时执行，校验失败保留旧值。直接编辑文件在下次启动 Web 时读取。内核控制密钥按启动周期生成。管理状态不持久化，每次启动 Web 都重新评估内核和路由条件。
 

@@ -156,4 +156,10 @@ dialog .bar {margin-top:10px}
   .tabs a[aria-current] {background:white;color:var(--green);font-weight:600;box-shadow:0 1px 4px #23382e12}
 }
 .preview details {margin-top:14px}
-.preview .actions {position:sticky;bottom:0;background:white;padding:10px 0}
+.preview .actions,.detection .actions {position:sticky;bottom:0;background:white;padding:10px 0}
+.node-title {display:flex;align-items:center;gap:10px}
+.node-title input {flex:none}
+.node-title details {min-width:0}
+#pool .filters + .bar:not(:empty) {margin-top:12px}
+.fields label {display:flex;flex-direction:column;justify-content:end}
+.fields small {color:var(--muted);font-size:12px}

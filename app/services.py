@@ -227,7 +227,7 @@ def save_route(db, body, key):
 
 class Outbound(Model):
     name: Username
-    kind: Literal["manual"] = "manual"
+    kind: Literal["manual", "auto"] = "manual"
     node_ids: list[int] = Field(min_length=1)
     default_node_id: int | None = None
 
@@ -260,13 +260,17 @@ def group_plan(data, body, key):
     if len(ids) != len(set(ids)) or not set(ids) <= {n["id"] for n in data["nodes"]}:
         raise Problem("节点池存在重复或无效成员")
     default = body.default_node_id
+    if body.kind == "auto":
+        if default is not None:
+            raise Problem("自动出站不能指定默认节点")
+        return None, []
     if default is not None and default not in ids:
         raise Problem("默认节点必须属于节点池")
     previous = old["default_node_id"] if old else None
     if default is None:
         default = previous if previous in ids else ids[0]
     changes = []
-    if old and previous not in ids:
+    if previous is not None and previous not in ids:
         changes.append({"outbound_id": key, "from": previous, "to": default})
     return default, changes
 
@@ -280,8 +284,8 @@ def save_group(db, body, key):
         ).lastrowid
     else:
         db.execute(
-            "UPDATE outbound SET name=?,default_node_id=? WHERE id=?",
-            (body.name, default, key),
+            "UPDATE outbound SET name=?,kind=?,default_node_id=? WHERE id=?",
+            (body.name, body.kind, default, key),
         )
         db.execute("DELETE FROM member WHERE outbound_id=?", (key,))
     db.executemany(

@@ -72,6 +72,10 @@ def test_settings(client, tmp_path):
     for data in [
         {"health": {"url": "http://invalid"}},
         {"health": {"interval_s": 9}},
+        {"health": {"interval_s": 3601}},
+        {"health": {"timeout_s": 31}},
+        {"health": {"expected_status": 600}},
+        {"health": {"url": "https:bad"}},
         {"web": {}},
         {"supervisor": {"interval_s": 0}},
         {"health": {"check_when_idle": 1}},

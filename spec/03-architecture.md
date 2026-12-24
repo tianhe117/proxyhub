@@ -96,6 +96,7 @@ proxyhub/                       # 仓库根目录
 │       ├── ui.js               # 共用控件、编辑和变更预览
 │       ├── subscriptions.js
 │       ├── nodes.js
+│       ├── health.js           # 节点检测、状态及延迟展示
 │       ├── inbounds.js         # 入站、路由管理和仪表盘路由状态
 │       ├── outbounds.js
 │       └── settings.js         # Mihomo 设置与安全设置

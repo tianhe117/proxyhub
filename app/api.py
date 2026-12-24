@@ -46,6 +46,12 @@ class NodeBody(Model):
     yaml: str
 
 
+class Detection(Model):
+    scope: Literal["all", "selected", "outbound"]
+    node_ids: list[int] | None = None
+    outbound_id: int | None = None
+
+
 class Selection(Model):
     node_id: int = Field(gt=0)
     generation: str | None
@@ -124,7 +130,7 @@ def create_app(root: Path, config: Settings):
         events.appendleft({"time": now, "message": message})
         log.info("%d %s", now, message)
 
-    runtime = Runtime(root, config.web, event)
+    runtime = Runtime(root, config.web, event, config.health)
     event("管理服务已启动")
 
     @app.exception_handler(Problem)
@@ -132,6 +138,10 @@ def create_app(root: Path, config: Settings):
         action = {"start": "内核启动", "stop": "内核停止", "restart": "内核重启"}.get(
             request.path_params.get("action"), "操作"
         )
+        if request.scope["endpoint"] is detect:
+            action = "人工检测"
+        if request.scope["endpoint"] is disconnect:
+            action = "断开全部连接"
         if request.scope["endpoint"] is sync_preview:
             action = f"订阅 #{int(request.path_params['key'])} 同步"
         if request.scope["endpoint"] is selection:
@@ -291,6 +301,7 @@ def create_app(root: Path, config: Settings):
         save(root / "settings.json", updated)
         config = updated
         previews.pending.clear()
+        runtime.health = config.health
         event("设置已保存")
         return updated.public() | {"effective": "next_start"}
 
@@ -301,6 +312,14 @@ def create_app(root: Path, config: Settings):
     @app.get(API + "/core")
     def core():
         return runtime.core()
+
+    @app.post(API + "/runtime/disconnect", status_code=204)
+    def disconnect(body: Confirm):
+        if not body.confirm:
+            raise Problem("请确认断开全部连接")
+        mihomo.control(*runtime.require_running(), "/connections")
+        event("已断开全部连接")
+        return Response(status_code=204)
 
     @app.post(API + "/runtime/{action}")
     def operate(
@@ -414,13 +433,39 @@ def create_app(root: Path, config: Settings):
         event(f"保存自建节点 #{result['id']}")
         return result
 
+    @app.post(API + "/nodes/test")
+    async def detect(body: Detection):
+        args = runtime.require_running()
+        data = read(root)
+        ids = [n["id"] for n in data["nodes"]]
+        if (body.scope == "outbound") != (body.outbound_id is not None) or (
+            body.scope == "selected"
+        ) != (body.node_ids is not None):
+            raise Problem("请按检测范围提供对应的节点或出站")
+        if body.scope == "outbound":
+            ids = find(data["outbounds"], body.outbound_id)["node_ids"]
+        elif body.scope == "selected":
+            selected = list(dict.fromkeys(body.node_ids or []))
+            if not set(selected) <= set(ids):
+                raise Problem("所选节点不存在")
+            ids = selected
+        if not ids:
+            raise Problem("请至少选择一个节点")
+        items = await mihomo.detect(*args, ids, runtime.health)
+        count = sum(i["health"] == "available" for i in items)
+        unknown = sum(i["health"] == "unknown" for i in items)
+        event(
+            f"人工检测 {len(ids)} 个节点，{count} 个可用，{len(ids) - count - unknown} 个不可用，{unknown} 个查询异常"
+        )
+        return {"items": items, "generation": runtime.generation}
+
     @app.get(API + "/nodes")
     def list_nodes(
         name: str = "", source: str = "", protocol: str = "", health: str = ""
     ):
         items = [
             n
-            for n in read(root)["nodes"]
+            for n in runtime.status()["nodes"]
             if name.casefold() in n["name"].casefold()
             and (
                 not source
@@ -433,15 +478,17 @@ def create_app(root: Path, config: Settings):
 
     @app.get(API + "/nodes/{key}")
     def node_detail(key: int, include_yaml: bool = False):
-        with database(root) as db:
-            db.execute("BEGIN")
-            item = find(snapshot(db)["nodes"], key)
-            if include_yaml and item["subscription_id"] is None:
-                params = db.execute(
-                    "SELECT params_json FROM node WHERE id=?", (key,)
-                ).fetchone()[0]
-                item["yaml"] = nodes.dump({"name": item["name"], **json.loads(params)})
-            return item
+        item = find(runtime.status()["nodes"], key)
+        if include_yaml and item["subscription_id"] is None:
+            with database(root) as db:
+                row = db.execute(
+                    "SELECT params_json FROM node WHERE id=? AND subscription_id IS NULL",
+                    (key,),
+                ).fetchone()
+                if not row:
+                    raise Problem("节点不存在，请刷新", "not_found", 404)
+                item["yaml"] = nodes.dump({"name": item["name"], **json.loads(row[0])})
+        return item
 
     @app.post(API + "/outbounds", status_code=201)
     def create_group(request: Request, body: Outbound):
@@ -459,7 +506,7 @@ def create_app(root: Path, config: Settings):
                 )
             result = save_group(db, body, key)
         previews.pending.clear()
-        event(f"保存手动出站 #{result['id']}")
+        event(f"保存出站 #{result['id']}")
         return result
 
     @app.put(API + "/outbounds/{key}/selection")

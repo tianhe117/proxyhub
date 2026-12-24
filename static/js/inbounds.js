@@ -1,3 +1,4 @@
+import {currentText} from "./health.js";
 import {choose} from "./outbounds.js";
 import {api} from "./api.js";
 import {byId,el,button,field,link,select,editor,remove,label} from "./ui.js";
@@ -95,10 +96,10 @@ export function renderInputs(data,locked,refresh) {
     const listening = i.bound && data.management==="running" && data.process==="running";
     const row = el("div","row",describe(i),el("p","",listening?"监听中":"未监听"));
     if (group) {
-      const jump = link(target,"groups");
+      const jump = link(target+" · "+group.kind.toUpperCase(),"groups");
       jump.onclick = ()=>sessionStorage.setItem("focusGroup",group.id);
-      row.append(jump,el("p","grow",listening?(group.current_node_id?label(data.nodes,group.current_node_id)+" · 未检测":"选择未知"):"—"));
-      if (listening && group.node_ids.length>1) row.append(button("切换节点",()=>choose(group,data,refresh)));
+      row.append(jump,el("p",group.all_unavailable?"grow danger":"grow",listening?currentText(group,data):"—"));
+      if (listening && group.kind==="manual" && group.node_ids.length>1) row.append(button("切换节点",()=>choose(group,data,refresh)));
     } else row.append(el("span","badge",target));
     traffic.append(row);
   }

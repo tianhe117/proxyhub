@@ -69,7 +69,11 @@ class Health(Model):
     @field_validator("url")
     @classmethod
     def https(cls, v):
-        if HttpUrl(v).scheme != "https":
+        if (
+            not v.lower().startswith("https://")
+            or HttpUrl(v).scheme != "https"
+            or any(c.isspace() for c in v)
+        ):
             raise ValueError("检测地址必须使用 HTTPS")
         return v
 

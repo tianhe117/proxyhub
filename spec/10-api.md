@@ -55,7 +55,7 @@
 | POST /subscriptions/{id}/refresh | 无 | 运行或停止均可，只更新元信息 |
 | POST /subscriptions/{id}/sync-preview | 无 | 停止时生成同步预览 |
 | POST /nodes/validate | yaml | 停止时检查单对象，返回公共属性和校验结果，保存时仍复核 |
-| POST /nodes/test | scope，按范围提供 node_ids 或 outbound_id | 运行时人工检测，返回 items，每项含 node_id、health、delay_ms、checked_at、error |
+| POST /nodes/test | scope，按范围提供 node_ids 或 outbound_id | 运行时人工检测，返回 generation 和 items，每项含 node_id、health、delay_ms、checked_at、error |
 | PUT /outbounds/{id}/selection | node_id、generation、inbound_ids | 仅 MANUAL。返回 current_node_id、default_node_id、applied、persisted |
 | POST /deletions/preview | resource、id | resource 限上述五类资源，路由使用入口 ID。返回删除预览 |
 | POST /previews/{token}/confirm | 无 | 按原预览整体提交，返回受影响对象的数量 |
@@ -63,7 +63,7 @@
 
 选择节点时原样提交打开弹窗时的 `generation`（停止时为 null）和该出站的 `inbound_ids`（未绑定为 []）。两项必填，与当前状态不符返回 409 `state_conflict`，客户端重新查询后再选择。
 
-检测 scope 可取 `all`、`selected`、`outbound`。selected 要求非空 ID 数组，outbound 要求有节点池。部分失败时逐项返回，控制渠道整体不可用时返回服务错误。涉及自动替换默认节点等影响的编辑操作也返回预览，客户端以响应中的 `preview_token` 识别。
+检测 scope 可取 `all`、`selected`、`outbound`。all 不带其他参数，selected 只带非空 node_ids 数组并按首次出现去重，outbound 只带有节点池的 outbound_id。部分失败时逐项返回，控制渠道整体不可用时返回服务错误。涉及自动替换默认节点等影响的编辑操作也返回预览，客户端以响应中的 `preview_token` 识别。
 
 ### 对象详情与状态字段
 
@@ -75,7 +75,7 @@
 | outbound | id、name、kind、node_ids、default_node_id、current_node_id、inbound_ids、all_unavailable。DIRECT 使用内置目标，无用户出站 ID |
 | route | inbound_id、target。未绑定入口从入站列表取得，不构造虚假路由 |
 
-状态摘要包含 inbounds、outbounds、nodes，以 ID 关联。health 取 available、unavailable 或 unknown。没有当前数据时延迟为空，全部成员明确失败才把 all_unavailable 设为 true。DIRECT、无当前选择和查询失败分别通过目标类型、绑定关系与 control 区分。
+状态摘要包含 subscriptions、inbounds、outbounds、nodes，以 ID 关联。health 取 available、unavailable 或 unknown。没有当前数据时延迟为空，全部成员明确失败才把 all_unavailable 设为 true。DIRECT、无当前选择和查询失败分别通过目标类型、绑定关系与 control 区分。
 
 入站 auth 为按协议区分的对象。HTTP、SOCKS5、Mixed 使用 users 数组，每项含 username、password。Shadowsocks 使用 cipher、password。VMess 使用 users 数组，每项含 username、uuid、alterId。无认证的本地 HTTP 类或 SOCKS5 测试入口显式传空 users。默认不返回可复用的认证数据。
 

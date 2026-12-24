@@ -81,9 +81,9 @@
         <h2>健康检测</h2>
         <label>检测地址<input name="url" type="url" pattern="https://.+" required></label>
         <div class="fields">
-          <label>间隔（秒）<input name="interval_s" type="number" min="10" max="3600" required></label>
-          <label>超时（秒）<input name="timeout_s" type="number" min="1" max="30" required></label>
-          <label>预期状态码<input name="expected_status" type="number" min="100" max="599" required></label>
+          <label>间隔（秒）<small>10～3600</small><input name="interval_s" type="number" min="10" max="3600" required></label>
+          <label>超时（秒）<small>1～30</small><input name="timeout_s" type="number" min="1" max="30" required></label>
+          <label>期望状态码<small>100～599</small><input name="expected_status" type="number" min="100" max="599" required></label>
         </div>
         <label class="check"><input name="check_when_idle" type="checkbox">空闲时继续检测</label>
         <div class="actions"><p>下次启动内核时生效</p><button class="primary">保存更改</button></div>

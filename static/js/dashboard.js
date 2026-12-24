@@ -1,5 +1,5 @@
 import {renderSubscriptions} from "./subscriptions.js";
-import {api} from "./api.js";
+import {api,notify} from "./api.js";
 import {renderLogs} from "./logs.js";
 import {byId,el,link,button} from "./ui.js";
 import {renderGroups} from "./outbounds.js";
@@ -31,11 +31,18 @@ export async function refresh() {
     if (action==="restart" && !confirm("重启会中断所有出站并重新检查配置，确认继续？")) return;
     try { await api("runtime/"+action,"POST",action==="restart"?{confirm:true}:undefined); }
     finally { await refresh(); }
+    if (action==="restart") notify("内核已重启");
   };
   const actions = el("div","bar");
   if (active || running) {
     actions.append(button("停止",()=>operate("stop"),!!status.operation,"primary"));
     if (active) actions.append(button("重启内核",()=>operate("restart"),!!status.operation));
+    if (active && running) actions.append(button("断开全部连接",async()=>{
+      if (!confirm("所有出站的已有连接都会中断，应用可立即重连。确认断开全部连接？")) return;
+      await api("runtime/disconnect","POST",{confirm:true});
+      await refresh();
+      notify("已断开全部连接，内核继续运行");
+    },!!status.operation || status.control!=="ok","danger"));
   } else {
     actions.append(button("启动内核",()=>operate("start"),locked || !core.installed || !status.routes.length,"primary"));
     if (!core.installed) actions.append(link(core.error+" · 查看详情","settings"));

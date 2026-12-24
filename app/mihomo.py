@@ -1,7 +1,9 @@
+import asyncio
 import json
 import os
 import re
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
@@ -73,7 +75,7 @@ def check(root, config, destination=None):
             path.replace(destination)
 
 
-def generate(snapshot, address, secret):
+def generate(snapshot, address, secret, health):
     proxies = [
         item["params"] | {"name": f"node-{item['id']}"} for item in snapshot["nodes"]
     ]
@@ -81,19 +83,32 @@ def generate(snapshot, address, secret):
     for group in snapshot["outbounds"]:
         if not group["inbound_ids"]:
             continue
-        if (
-            group["kind"] != "manual"
-            or group["default_node_id"] not in group["node_ids"]
-        ):
+        members = group["node_ids"]
+        entry = {
+            "name": f"out-{group['id']}",
+            "proxies": [f"node-{key}" for key in members],
+        }
+        if group["kind"] == "manual" and group["default_node_id"] in members:
+            entry.update(
+                {
+                    "type": "select",
+                    "default-selected": f"node-{group['default_node_id']}",
+                }
+            )
+        elif group["kind"] == "auto" and members:
+            entry.update(
+                {
+                    "type": "fallback",
+                    "url": health.url,
+                    "interval": health.interval_s,
+                    "timeout": health.timeout_s * 1000,
+                    "expected-status": health.expected_status,
+                    "lazy": not health.check_when_idle,
+                }
+            )
+        else:
             raise Problem("出站配置无效", "invalid_config")
-        groups.append(
-            {
-                "name": f"out-{group['id']}",
-                "type": "select",
-                "proxies": [f"node-{key}" for key in group["node_ids"]],
-                "default-selected": f"node-{group['default_node_id']}",
-            }
-        )
+        groups.append(entry)
     listeners = []
     for item in snapshot["inbounds"]:
         if not item["bound"]:
@@ -132,11 +147,15 @@ def control(address, secret, path, selection=None):
     try:
         with httpx.Client(trust_env=False, timeout=1, follow_redirects=False) as client:
             response = client.request(
-                "PUT" if selection else "GET",
+                "DELETE" if path == "/connections" else "PUT" if selection else "GET",
                 "http://" + address + path,
                 json=selection,
                 headers={"Authorization": "Bearer " + secret},
             )
+            if path == "/connections":
+                if response.status_code != 204:
+                    raise Problem("断开全部连接失败", "upstream_failed", 502)
+                return
             if selection:
                 if response.status_code == 204:
                     return True
@@ -183,3 +202,74 @@ def switch(args, group, node_id):
             applied=False,
             persisted=False,
         )
+
+
+def health_result(proxy, url):
+    record = (proxy.get("extra") or {}).get(url) or {}
+    history = record.get("history")
+    alive = record.get("alive")
+    if not isinstance(history, list) or not history or type(alive) is not bool:
+        return {}
+    latest = history[-1]
+    if not isinstance(latest, dict):
+        return {}
+    try:
+        checked = int(datetime.fromisoformat(latest["time"]).timestamp())
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return {}
+    return {
+        "health": "available" if alive else "unavailable",
+        "checked_at": checked,
+        "delay_ms": latest.get("delay") or None,
+        "error": None if alive else "检测失败或状态码不符",
+    }
+
+
+async def detect(address, secret, ids, health):
+    limit = asyncio.Semaphore(8)
+    params = {
+        "url": health.url,
+        "expected": health.expected_status,
+        "timeout": health.timeout_s * 1000,
+    }
+
+    async def one(key):
+        path = f"/proxies/node-{key}"
+        result = {
+            "node_id": key,
+            "health": "unknown",
+            "delay_ms": None,
+            "checked_at": None,
+            "error": "控制接口查询异常",
+        }
+        async with limit:
+            try:
+                response = await client.get(path + "/delay", params=params)
+                if response.status_code not in (200, 503, 504):
+                    return result
+                proxy = await client.get(path)
+                proxy.raise_for_status()
+                reading = health_result(proxy.json(), health.url)
+                if not reading:
+                    return result
+                result.update(reading)
+                if response.status_code == 504:
+                    result["error"] = "检测超时"
+                elif response.status_code == 503:
+                    result["error"] = "检测失败"
+                elif reading["health"] == "unavailable":
+                    result["error"] = "状态码不符"
+            except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+                pass
+        return result
+
+    async with httpx.AsyncClient(
+        base_url="http://" + address,
+        trust_env=False,
+        timeout=health.timeout_s + 2,
+        headers={"Authorization": "Bearer " + secret},
+    ) as client:
+        items = await asyncio.gather(*(one(key) for key in ids))
+    if all(i["health"] == "unknown" for i in items):
+        raise Problem("内核控制接口查询异常", "core_unavailable", 503)
+    return items

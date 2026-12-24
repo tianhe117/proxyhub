@@ -58,7 +58,8 @@ def missing(pid, listeners):
 
 
 class Runtime:
-    def __init__(self, root, web, event):
+    def __init__(self, root, web, event, health):
+        self.health = health
         self.root = root
         self.web = web
         self.folder = root / "runtime"
@@ -93,6 +94,13 @@ class Runtime:
 
     def alive(self):
         return self.proc is not None and self.proc.poll() is None
+
+    def require_running(self):
+        if not self.running:
+            raise Problem("请先启动内核", "state_conflict", 409)
+        if not self.alive() or not self.control_args:
+            raise Problem("内核进程不可用", "core_unavailable", 503)
+        return self.control_args
 
     def stopped(self):
         if self.running or self.alive() or self.orphan:
@@ -144,7 +152,7 @@ class Runtime:
             s.bind(("127.0.0.1", 0))
             address = "127.0.0.1:" + str(s.getsockname()[1])
         secret = secrets.token_urlsafe()
-        config = mihomo.generate(data, address, secret)
+        config = mihomo.generate(data, address, secret, self.health)
         path = self.folder / "config.yaml"
         previous = path.read_bytes() if path.exists() else None
         mihomo.check(self.root, config, path)
@@ -240,8 +248,19 @@ class Runtime:
             try:
                 proxies = mihomo.control(*args, "/proxies")["proxies"]
                 control = "ok"
+                failed = set()
+                for node in data["nodes"]:
+                    key = node["id"]
+                    proxy = proxies.get(f"node-{key}")
+                    if not proxy:
+                        control = "error"
+                        continue
+                    node.update(mihomo.health_result(proxy, self.health.url))
+                    if node["health"] == "unavailable":
+                        failed.add(key)
                 for group in data["outbounds"]:
                     if group["inbound_ids"]:
+                        group["all_unavailable"] = set(group["node_ids"]) <= failed
                         group["current_node_id"] = mihomo.current(
                             group, proxies.get(f"out-{group['id']}", {})
                         )
