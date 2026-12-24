@@ -13,6 +13,8 @@
     <a class="brand" href="#dashboard"><img src="/icons/logo.svg" alt="">ProxyHub</a>
     <nav aria-label="主导航">
       <a href="#dashboard"><svg><use href="/icons/ui.svg#home"/></svg>仪表盘</a>
+      <a href="#inputs"><svg><use href="/icons/ui.svg#input"/></svg>入站</a>
+      <a href="#routes"><svg><use href="/icons/ui.svg#route"/></svg>路由</a>
       <a href="#settings"><svg><use href="/icons/ui.svg#settings"/></svg>系统设置</a>
       <a href="#account"><svg><use href="/icons/ui.svg#user"/></svg>账号安全</a>
     </nav>
@@ -43,13 +45,19 @@
           <div><dt>监听地址</dt><dd id="address">—</dd></div>
           <div><dt>内核进程</dt><dd id="process">—</dd></div>
         </dl>
+        <div id="controls"></div>
       </section>
       <section class="card">
         <h2><svg><use href="/icons/ui.svg#clock"/></svg>最近事件</h2>
         <ul id="events"></ul>
       </section>
+      <section class="card wide" id="traffic" hidden></section>
     </div>
+    <section id="inputs" class="card" hidden></section>
+    <section id="routes" class="card" hidden></section>
+    <dialog class="card"></dialog>
     <form id="settings" class="card" hidden>
+      <h2>Mihomo 内核</h2><p id="version"></p><hr>
       <h2>进程守护</h2>
       <label>守护间隔（秒）<input name="supervisor" type="number" min="1" required></label>
       <hr>

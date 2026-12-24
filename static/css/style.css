@@ -51,7 +51,7 @@ li:last-child,dl div:last-child {padding-bottom:0}
 time {margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
 form.card {max-width:700px}
 label {display:block;margin-top:15px;font-weight:500;font-size:13px;min-width:0}
-input:not([type=checkbox]) {display:block;width:100%;min-width:0;border:1px solid #dbe2d7;border-radius:10px;background:#fcfdfb;padding:9px 12px;margin-top:6px;min-height:42px;font-weight:400}
+select,textarea,input:not([type=checkbox]) {display:block;width:100%;min-width:0;border:1px solid #dbe2d7;border-radius:10px;background:#fcfdfb;padding:9px 12px;margin-top:6px;min-height:42px;font-weight:400}
 input:focus {background:white}
 .check {cursor:pointer;min-height:36px}
 input[type=checkbox] {accent-color:var(--green);width:18px;height:18px;margin:0}
@@ -95,4 +95,29 @@ p {font-size:13px}
   .actions {flex-direction:column;align-items:stretch;text-align:center}
   .actions button {min-height:44px}
   .login main {padding:24px}
+}
+select,textarea {color:inherit;font:inherit}
+button:disabled {cursor:default}
+.wide {grid-column:1/-1}
+.bar,.row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row {padding:14px 0;border-top:1px solid var(--line);margin-top:12px}
+.row:last-child {padding-bottom:0}
+.grow {flex:1;min-width:120px;overflow-wrap:anywhere}
+.bar a,.row a {color:var(--green);font-weight:600;padding:8px 0}
+.bar p {overflow-wrap:anywhere}
+#controls {margin-top:16px}
+#controls p {margin-top:8px}
+.danger {color:#95542f}
+dialog.card {width:min(92vw,560px);color:var(--ink);max-height:88dvh;overflow:auto}
+dialog::backdrop {background:#12261b55}
+dialog p {white-space:pre-line;overflow-wrap:anywhere;margin-top:12px}
+dialog .actions {flex-direction:row;justify-content:flex-end}
+dialog select {width:100%}
+@media(max-width:950px){
+  nav a {padding-inline:1px;white-space:nowrap}
+}
+@media(max-width:720px){
+  select,textarea {font-size:16px}
+  .row>.grow {flex-basis:100%}
+  .row button,.bar button {min-height:42px}
 }

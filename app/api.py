@@ -1,10 +1,13 @@
 import asyncio
 import logging
 import secrets
+import sqlite3
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Literal
 
 from argon2.exceptions import VerificationError
 from fastapi import FastAPI, Request
@@ -13,11 +16,27 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, ValidationError
 
-from .storage import Auth, Model, Settings, Username, hasher, save
+from .mihomo import Problem
+from .runtime import Runtime
+from .services import (
+    Delete,
+    Inbound,
+    Previews,
+    Route,
+    find,
+    read,
+    save_inbound,
+    save_route,
+)
+from .storage import Auth, Model, Settings, Username, database, hasher, save
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 API = "/api/v1"
 COOKIE = "ph_session"
+
+
+class Confirm(Model):
+    confirm: bool
 
 
 class Login(Model):
@@ -50,7 +69,23 @@ def valid_password(auth, password):
 
 
 def create_app(root: Path, config: Settings):
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    root = root.resolve()
+    previews = Previews()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if not runtime.orphan and runtime.core()["installed"] and read(root)["routes"]:
+            try:
+                await asyncio.to_thread(runtime.execute, "start")
+            except Problem:
+                pass
+        try:
+            yield
+        finally:
+            if not runtime.orphan:
+                await asyncio.to_thread(runtime.stop)
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = {}
     writes = asyncio.Lock()
     events = deque(maxlen=100)
@@ -72,7 +107,12 @@ def create_app(root: Path, config: Settings):
         events.appendleft({"time": now, "message": message})
         log.info("%d %s", now, message)
 
+    runtime = Runtime(root, event)
     event("管理服务已启动")
+
+    @app.exception_handler(Problem)
+    async def problem(request, exc):
+        return JSONResponse({"error": exc.error}, status_code=exc.status)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
@@ -114,9 +154,10 @@ def create_app(root: Path, config: Settings):
     async def invalid(request, exc):
         return error(422, "invalid_input", "请检查输入的字段和格式")
 
+    @app.exception_handler(sqlite3.Error)
     @app.exception_handler(OSError)
     async def failed(request, exc):
-        event("设置保存失败")
+        event("数据保存失败")
         return error(
             500, "persistence_failed", "无法保存，请检查数据目录权限及可用空间"
         )
@@ -159,6 +200,7 @@ def create_app(root: Path, config: Settings):
     @app.patch(API + "/account")
     async def account(body: Account):
         nonlocal config
+        runtime.stopped()
         if not body.username and not body.new_password:
             return error(422, "invalid_input", "请输入新用户名或密码")
         if not await asyncio.to_thread(
@@ -187,6 +229,7 @@ def create_app(root: Path, config: Settings):
     @app.patch(API + "/settings")
     async def patch(body: Patch):
         nonlocal config
+        runtime.stopped()
         data = config.model_dump()
         for key, values in body.model_dump(exclude_unset=True).items():
             if not values:
@@ -202,22 +245,81 @@ def create_app(root: Path, config: Settings):
         return updated.public() | {"effective": "next_start"}
 
     @app.get(API + "/status")
-    async def status():
-        return {
-            "management": "stopped",
-            "process": "stopped",
-            "operation": None,
-            "generation": None,
-            "control": None,
-            "last_error": None,
-            "inbounds": [],
-            "outbounds": [],
-            "nodes": [],
-        }
+    def status():
+        return runtime.status()
+
+    @app.get(API + "/core")
+    def core():
+        return runtime.core()
+
+    @app.post(API + "/runtime/{action}")
+    def operate(
+        action: Literal["start", "stop", "restart"], body: Confirm | None = None
+    ):
+        if action == "restart" and (not body or body.confirm is not True):
+            raise Problem("请确认重启")
+        runtime.execute(action)
+        previews.pending.clear()
+        return runtime.status()
+
+    @app.post(API + "/inbounds", status_code=201)
+    def create_inbound(body: Inbound):
+        return edit_inbound(None, body)
+
+    @app.put(API + "/inbounds/{key}")
+    def edit_inbound(key: int, body: Inbound):
+        runtime.stopped()
+        with database(root) as db:
+            result = save_inbound(db, config.web, body, key)
+        previews.pending.clear()
+        event(f"保存入站 #{result['id']}")
+        return result
+
+    @app.post(API + "/routes", status_code=201)
+    def create_route(body: Route):
+        return edit_route(None, body)
+
+    @app.put(API + "/routes/{key}")
+    def edit_route(key: int, body: Route):
+        runtime.stopped()
+        with database(root) as db:
+            result = save_route(db, body, key)
+        previews.pending.clear()
+        event(f"保存路由 #{body.inbound_id}")
+        return result
+
+    @app.post(API + "/deletions/preview")
+    def preview(request: Request, body: Delete):
+        runtime.stopped()
+        return previews.create(request.state.sid, read(root), body)
+
+    @app.post(API + "/previews/{token}/confirm")
+    def confirm(request: Request, token: str):
+        runtime.stopped()
+        with database(root) as db:
+            result = previews.consume(request.state.sid, token, db)
+        previews.pending.clear()
+        event("已确认删除")
+        return result
+
+    @app.delete(API + "/previews/{token}", status_code=204)
+    def cancel(request: Request, token: str):
+        previews.consume(request.state.sid, token)
+        return Response(status_code=204)
+
+    @app.get(API + "/{resource}/{key:int}")
+    def detail(resource: Literal["inbounds", "routes"], key: int):
+        return find(
+            read(root)[resource], key, "inbound_id" if resource == "routes" else "id"
+        )
 
     @app.get(API + "/events")
     async def recent(limit: int = 20):
         return {"items": list(events)[: max(0, limit)]}
+
+    @app.get(API + "/{resource}")
+    def listing(resource: Literal["inbounds", "routes"]):
+        return {"items": read(root)[resource]}
 
     @app.get("/")
     async def index():

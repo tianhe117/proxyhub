@@ -25,7 +25,7 @@ function navigate() {
   reload.hidden = active.hash !== "#dashboard";
   logout.hidden = active.hash !== "#account";
   window.scrollTo(0,0);
-  reload.click();
+  refresh().catch(error => notify(error.message,true));
 }
 
 try {

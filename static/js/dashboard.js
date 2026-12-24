@@ -1,14 +1,46 @@
 import {api} from "./api.js";
 
+import {byId,el,link,button} from "./ui.js";
+import {renderInputs} from "./inbounds.js";
+
+let revision = 0;
 const text = (id, value) => document.getElementById(id).textContent = value;
 
 export async function refresh() {
-  const [status, events, settings] = await Promise.all([
-    api("status"), api("events?limit=6"), api("settings")
+  const current = ++revision;
+  const [status, events, settings,core] = await Promise.all([
+    api("status"), api("events?limit=6"), api("settings"),api("core")
   ]);
+  if (current!==revision) return;
   const running = status.process === "running";
-  text("state", status.operation || (running ? "代理运行中" : "代理已停止"));
-  text("process", running ? "运行中" : "未启动");
+  const active = status.management==="running";
+  const locked = active || running || !!status.operation || status.process==="unknown";
+  const process = {running:"运行中",stopped:"未启动",exited:"已退出",unknown:"待核实"}[status.process];
+  const op = {start:"启动中",restart:"重启中",stop:"停止中"}[status.operation];
+  text("state", (active?"要求运行":"已停止")+" · 进程"+process+(op?" · "+op:""));
+  text("process",process);
+  text("version",core.version || core.error);
+  for (const id of ["settings","account"]) {
+    for (const input of byId(id).elements) input.disabled = locked;
+    byId(id).querySelector(".actions p").textContent = locked?"请先停止内核再修改":id==="settings"?"下次启动内核时生效":"修改后所有设备需重新登录";
+  }
+  const operate = async action => {
+    if (action==="restart" && !confirm("重启会中断所有出口并重新检查配置，确认继续？")) return;
+    try { await api("runtime/"+action,"POST",action==="restart"?{confirm:true}:undefined); }
+    finally { await refresh(); }
+  };
+  const actions = el("div","bar");
+  if (active || running) {
+    actions.append(button("停止",()=>operate("stop"),!!status.operation,"primary"));
+    if (active) actions.append(button("重启内核",()=>operate("restart"),!!status.operation));
+  } else {
+    actions.append(button("启动内核",()=>operate("start"),locked || !core.installed || !status.routes.length,"primary"));
+    if (!core.installed) actions.append(link(core.error+" · 查看详情","settings"));
+    else if (!status.routes.length) actions.append(link("请先绑定路由","routes"));
+  }
+  byId("controls").replaceChildren(actions);
+  if (status.last_error || status.control==="error") byId("controls").append(el("p","danger",status.last_error || "控制接口查询异常"),link("查看入站","inputs"));
+  renderInputs(status,locked,refresh);
   text("management", "在线");
   const {listen, port} = settings.web;
   text("address", (listen.includes(":") ? "[" + listen + "]" : listen) + ":" + port);
