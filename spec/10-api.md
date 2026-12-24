@@ -46,7 +46,7 @@
 | /outbounds | name、kind、node_ids、default_node_id | DIRECT 只读。node_ids 顺序代表优先级，AUTO 无默认值 |
 | /routes | inbound_id、target | PUT 不能更换入口。target 为显式直连或用户出口引用 |
 
-自建节点的完整 YAML 仅在已认证编辑流程按需读取，响应标记 `Cache-Control: no-store`。入口及订阅的凭据更新不回显明文。列表、错误、日志及变更预览不包含认证材料。
+已登录用户编辑自建节点时，通过 `GET /nodes/{id}?include_yaml=true` 在详情中读取 `yaml`。默认详情和订阅节点始终省略该字段。含 YAML 的响应标记 `Cache-Control: no-store`。入口及订阅的凭据更新不回显明文。列表、错误、日志及变更预览不包含认证材料。
 
 | 方法与路径 | 请求 | 行为 |
 |---|---|---|

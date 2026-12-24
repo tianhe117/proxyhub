@@ -14,7 +14,7 @@ erDiagram
 ```
 
 - API 使用正整数 ID。名称只作展示及订阅内匹配。普通改名不改 ID，订阅节点改名按删除和新增处理。自建节点的来源为空。不同订阅可以有完全相同的节点名称。
-- 路由由入站 ID 唯一标识。无路由行表示不监听，有行且目标为空表示显式 DIRECT。接口必须明确提交目标，缺少目标字段不能转换为 DIRECT。
+- 路由由入站 ID 唯一标识。无路由行表示不监听。target_kind 对应 API 的 target.kind，只有显式写入 direct 才允许直连。
 - 节点池用关联表表达，位置从 1 起按升序读取，允许有间隔。MANUAL 的默认节点与位置独立。AUTO 不保存默认值或当前节点。
 
 ## 2. 建库基线
@@ -69,8 +69,11 @@ CREATE TABLE member (
 CREATE INDEX member_by_node ON member(node_id);
 CREATE TABLE route (
   inbound_id INTEGER PRIMARY KEY REFERENCES inbound(id) ON DELETE CASCADE,
-  outbound_id INTEGER REFERENCES outbound(id) ON DELETE CASCADE
-);
+  target_kind TEXT NOT NULL,
+  outbound_id INTEGER REFERENCES outbound(id) ON DELETE CASCADE,
+  CHECK ((target_kind = 'direct' AND outbound_id IS NULL)
+      OR (target_kind = 'outbound' AND outbound_id IS NOT NULL))
+) WITHOUT ROWID;
 CREATE INDEX route_by_outbound ON route(outbound_id);
 PRAGMA user_version = 1;
 COMMIT;
