@@ -78,6 +78,7 @@ def wait_task(c, result):
 
 @pytest.fixture
 def probes(core, tmp_path, monkeypatch):
+    import errno
     import socketserver
 
     from verification import run as p
@@ -85,15 +86,26 @@ def probes(core, tmp_path, monkeypatch):
     monkeypatch.setattr(p, "BIN", str(core))
     monkeypatch.setattr(p, "root", tmp_path, raising=False)
     monkeypatch.setattr(p, "failures", [])
-    with p.Server((p.HOST, 0), p.Echo) as echo:
-        monkeypatch.setattr(p, "echo", p.serve(echo), raising=False)
-        with socketserver.ThreadingUDPServer((p.HOST, p.echo), p.Datagram) as udp:
-            p.serve(udp)
+    # A free ephemeral TCP port can already be in use by UDP. Bind both
+    # before starting either thread, so a rejected pair cannot leak a server.
+    for _ in range(20):
+        with p.Server((p.HOST, 0), p.Echo) as echo:
             try:
-                yield p
-            finally:
-                echo.shutdown()
-                udp.shutdown()
+                udp = socketserver.ThreadingUDPServer(echo.server_address, p.Datagram)
+            except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    continue
+                raise
+            with udp:
+                monkeypatch.setattr(p, "echo", p.serve(echo), raising=False)
+                p.serve(udp)
+                try:
+                    yield p
+                finally:
+                    echo.shutdown()
+                    udp.shutdown()
+                return
+    pytest.fail("无法为回显端分配同号 TCP/UDP 端口")
 
 
 @pytest.fixture

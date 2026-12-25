@@ -1,5 +1,5 @@
 import { api, label, page } from "./api.js"
-import { data, network, waitTask } from "./network.js"
+import { data, network, waitTask, pressed } from "./network.js"
 import {
   $,
   esc,
@@ -120,7 +120,7 @@ actions.detail = (id) => {
     label(n),
     `<dl><dt>来源</dt><dd>${esc(n.source_name)}${n.source_id === "self" ? "" : " #" + n.source_id + " · 订阅节点只读"}</dd><dt>协议</dt><dd>${esc(n.protocol)}</dd>
     <dt>远程地址</dt><dd>${esc(n.server)}:${esc(n.port_range || n.port)}</dd>
-    <dt>健康状态</dt><dd>${health(n)} ${esc(r.reason)}</dd><dt>最近检测</dt><dd>${date(r.time)} ${r.source ? "人工" : ""}</dd>
+    <dt>健康状态</dt><dd>${health(n)} ${esc(r.reason)}</dd><dt>最近检测</dt><dd>${date(r.time)} ${r.source === "scheduled" ? "定时" : r.source ? "人工" : ""}</dd>
     <dt>关联出站</dt><dd>${esc(n.outbounds.map(label).join("、") || "无")}</dd></dl>`,
   )
 }
@@ -177,7 +177,7 @@ export async function probe(body) {
         const n = node(item.node_id)
         if (n && item.health) n.health = item.health
       }
-      if (!dialog.open) {
+      if (!dialog.open && !pressed) {
         if (page === "nodes") draw()
         else window.dispatchEvent(new Event("checks"))
       }

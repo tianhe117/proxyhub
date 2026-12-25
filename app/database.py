@@ -25,7 +25,7 @@ def database(root):
                     db.execute("INSERT INTO admin VALUES(1,?,?)", ("admin", hasher.hash("tianhe")))
                     db.execute("INSERT INTO settings VALUES(1,?)", (Health().model_dump_json(),))
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (1, 2):
+            if version not in (1, 2, 3):
                 raise ValueError
             username, encoded = db.execute(
                 "SELECT username,password_hash FROM admin WHERE id=1"
@@ -39,6 +39,15 @@ def database(root):
             if version == 1:
                 with db:
                     db.executescript(Path(__file__).with_name("subscriptions.sql").read_text())
+            if version < 3:
+                db.execute("PRAGMA foreign_keys=OFF")
+                try:
+                    with db:
+                        db.executescript(Path(__file__).with_name("auto.sql").read_text())
+                        if db.execute("PRAGMA foreign_key_check").fetchone():
+                            raise ValueError
+                finally:
+                    db.execute("PRAGMA foreign_keys=ON")
         except Exception:
             raise RuntimeError("数据库、管理员凭据或检测设置损坏，请检查备份") from None
         (root / "proxyhub.lock").write_text("initialized\n")

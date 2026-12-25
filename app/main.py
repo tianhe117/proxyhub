@@ -64,10 +64,12 @@ def create_app(hub):
     @asynccontextmanager
     async def lifespan(app):
         await hub.rt.open()
+        hub.checks.worker = asyncio.create_task(hub.checks.run())
         hub.events.write("system", "管理服务已启动")
         try:
             yield
         finally:
+            await hub.checks.close()
             await asyncio.gather(*(job for _, job in hub.tasks.values()), return_exceptions=True)
             await hub.rt.close()
             hub.sessions.tokens.clear()

@@ -50,6 +50,8 @@ def test_damaged(tmp_path, sql):
 
 def test_sessions(client, tmp_path):
     extra = TestClient(client.app)
+    # Separate cookies, one ASGI event loop for the hub lock and its scheduler.
+    extra.portal = client.portal
     assert extra.get("/dashboard", follow_redirects=False).headers["location"] == "/login"
     for path in ("logs/download", "session", "settings", "logs", "core"):
         assert extra.get("/api/" + path).status_code == 401

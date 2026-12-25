@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from ..runtime.ports import ANY
+from .auto import INTERVAL
 
 
 def ref(item):
@@ -96,7 +97,11 @@ def snapshot(h):
             state = "direct"
         else:
             state = "selected" if inst.current in o["node_ids"] else "unknown"
+        counter = inst.counter if running else None
         outputs[key] = {
+            "failure_count": counter.failures if counter else 0,
+            "failure_threshold": h.health.failure_threshold,
+            "switch_warning": counter.warning if counter else None,
             **o,
             "inbounds": [ref(i) for i in net.bindings(key)],
             "running": running,
@@ -179,6 +184,7 @@ def snapshot(h):
         else "idle"
     )
     return dict(
+        auto_interval=INTERVAL,
         revision=h.revision,
         service_enabled=rt.enabled,
         service_state=state,

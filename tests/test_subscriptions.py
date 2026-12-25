@@ -39,7 +39,8 @@ def pool(c, ids, default=None):
     return dict(port=7790 + key)
 
 
-def test_migration(tmp_path):
+@pytest.mark.parametrize("version", [1, 2])
+def test_migration(tmp_path, version):
     with contextlib.closing(sqlite3.connect(tmp_path / "proxyhub.db")) as db, db:
         db.executescript(Path("app/schema.sql").read_text())
         db.execute(
@@ -49,9 +50,16 @@ def test_migration(tmp_path):
         db.execute("INSERT INTO outbounds VALUES(5,'M','MANUAL',4)")
         db.execute("INSERT INTO outbound_members VALUES(5,4,0)")
         db.execute("INSERT INTO inbounds VALUES(2,'I','mixed',7890,'{}',5)")
+        db.execute("INSERT INTO outbounds VALUES(8,'old','MANUAL',NULL)")
+        db.execute("DELETE FROM outbounds WHERE id=8")
+        if version == 2:
+            db.executescript(Path("app/subscriptions.sql").read_text())
     for _ in range(2):
         with application(tmp_path) as app:
             h = app.state.hub
+            assert h.db.execute("PRAGMA user_version").fetchone()[0] == 3
+            assert h.db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+            assert h.net.next_id(h.db, "outbounds") == 9
             assert h.username == "original" and not h.net.subscriptions
             assert h.net.nodes[4]["subscription_id"] is None and h.net.outs[5]["node_ids"] == [4]
             assert (

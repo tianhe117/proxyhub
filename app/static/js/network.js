@@ -26,6 +26,21 @@ import {
   error,
 } from "./ui.js"
 
+// A progress update must not replace the pressed button before click dispatch.
+export let pressed
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest("#page button")) return
+  pressed = new Promise((resolve) => {
+    const release = () => {
+      window.removeEventListener("pointerup", release)
+      window.removeEventListener("pointercancel", release)
+      window.removeEventListener("blur", release)
+      pressed = null
+      setTimeout(resolve, 0)
+    }
+    for (const name of ["pointerup", "pointercancel", "blur"]) window.addEventListener(name, release)
+  })
+})
 export let data
 let seq = 0
 const names = { mixed: "Mixed", http: "HTTP", socks5: "SOCKS5", shadowsocks: "Shadowsocks", vmess: "VMess" }
@@ -54,6 +69,7 @@ const check = (ok, msg) => {
 export async function network(auto = false) {
   const order = ++seq
   const next = await api("/dashboard")
+  if (pressed) await pressed
   if (order !== seq || dialog.open || (auto && getSelection().toString())) return
   // An already-running 0.2 service can serve the updated static files before restart.
   if (!Array.isArray(next.subscriptions)) {
@@ -97,7 +113,7 @@ function dashboard() {
   $("#page").innerHTML = `<section class="hero ${d.service_enabled ? "" : "off"}"><div>
     <div class="heroTitle"><span class="light"></span>${titles[d.service_state]}</div>
     <div class="metrics"><span>Mihomo ${esc(d.core.version || "未安装")}</span><span>Provider <b>${d.providers.running} / ${d.providers.total}</b></span><span>Gateway <b>${d.gateways.running}</b></span></div></div>
-    <div class="actions">${btn("service", d.service_enabled ? "停止服务" : "启动服务", d.service_enabled ? "stop" : "start")}</div></section>
+    <div class="actions">${btn("service", d.service_enabled ? "停止服务" : "启动服务", d.service_enabled ? "stop" : "start")}${d.auto_interval ? btn("disconnect", "断开全部连接") : ""}</div></section>
     ${!d.core.installed ? hint('请预装 Mihomo 后重启应用。<a href="/settings#core">前往内核管理 →</a>') : ""}
     ${d.errors.map((e) => hint(esc(e))).join("")}
     ${mobile.matches ? "" : `<div class="stats">${stats.map(([k, name, desc]) => `<a href="/${k}" class="panel stat"><span>${name}</span><strong>${s[k].total}</strong><small>${desc}</small></a>`).join("")}</div>`}
@@ -116,12 +132,14 @@ export async function waitTask(id, progress = () => {}) {
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
 }
+actions.disconnect = () => actions.service("disconnect-all")
 actions.service = async (action) => {
   const path = "/service/" + action
   async function run(token) {
     const t = await api(path, "POST", {}, token)
     const result = await waitTask(t.task_id)
-    if (result.status !== "success") return result.message || result.errors.join("、")
+    if (result.status !== "success") return result.message || result.errors.map((e) => e.message || e).join("、")
+    if (action === "disconnect-all") return "已断开全部连接"
     return action === "stop" ? "服务已停止" : "服务已开启"
   }
   if (action === "start") {
@@ -129,7 +147,8 @@ actions.service = async (action) => {
     refresh()
   } else {
     const scope = await impact("POST", path)
-    confirmAction("停止服务", scope.message, () => run(scope.confirmation), "停止服务")
+    const title = action === "stop" ? "停止服务" : "断开全部连接"
+    confirmAction(title, scope.message, () => run(scope.confirmation), title)
   }
 }
 function bound(o) {

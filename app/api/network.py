@@ -120,12 +120,25 @@ async def impact(request: Request, body: Impact):
     async with h.lock:
         h.check(request, False)
         await h.rt.observe()
-        if body.path == "/service/stop" and body.method == "POST" and not body.body:
+        if (
+            body.path in ("/service/stop", "/service/disconnect-all")
+            and body.method == "POST"
+            and not body.body
+        ):
             affected = dict(inbounds=[ref(i) for i in snapshot(h)["inbounds"] if i["listening"]])
             message = "关闭全部用户入站，保留管理服务、Provider 和节点检测。"
+            if body.path.endswith("disconnect-all"):
+                affected["outbounds"] = [ref(h.net.outs[k]) for k in h.rt.live if k > 0]
+                message = "断开全部运行中 Gateway 的已有连接，保留监听和出口，客户端可立即重连。"
         else:
-            _, _, _, affected = plan(h, body.method, body.path, body.body)
+            new, kind, key, affected = plan(h, body.method, body.path, body.body)
             message = "保存后可能中断相关出站的连接。"
+            if kind == "outbounds" and body.method == "PATCH":
+                message = (
+                    "转换类型将重启运行中的 Gateway。启动失败会保留新类型并关闭关联入站。"
+                    if new.outs[key]["type"] != h.net.outs[key]["type"]
+                    else "仅改名称不会中断连接。"
+                )
             if "target" in affected:
                 message = (
                     "将断开以下入站的旧连接。"
@@ -190,7 +203,12 @@ async def change(request: Request, body: dict = {}):
             if not confirmed:
                 raise Problem("请先确认切换范围", 409, "stale_confirmation")
             return await outbound.switch(h, new, key)
-        changed = await h.rt.apply(new)
+        convert = (
+            kind == "outbounds"
+            and request.method == "PATCH"
+            and h.net.outs[key]["type"] != new.outs[key]["type"]
+        )
+        changed = await h.rt.convert(new, key) if convert else await h.rt.apply(new)
         h.events.write(
             "system",
             ("出站" if kind == "outbounds" else "入站")
@@ -199,6 +217,17 @@ async def change(request: Request, body: dict = {}):
         )
         data = snapshot(h)
         item = next((x for x in data[kind] if x.get("inbound", x)["id"] == key), None)
+        if convert and changed and key not in h.rt.live:
+            return dict(
+                status="partial",
+                saved=True,
+                revision=h.revision,
+                item=item,
+                id=key,
+                listening=False,
+                changed=changed,
+                message=f"已保存 {item['type']}，关联入站已关闭。{item['reason']}",
+            )
         return dict(
             status="success",
             revision=h.revision,
@@ -233,18 +262,22 @@ def task(h, work, total, items):
 
 
 @router.post("/service/{action}", status_code=202)
-async def service(request: Request, action: Literal["start", "stop"], body: Model = Model()):
+async def service(
+    request: Request, action: Literal["start", "stop", "disconnect-all"], body: Model = Model()
+):
     h = request.app.state.hub
     async with h.lock:
         h.check(request, False)
-        if action == "stop":
-            confirm(h, request, "POST", "/service/stop", {})
+        if action != "start":
+            confirm(h, request, "POST", "/service/" + action, {})
         epoch = h.rt.epoch, h.revision
 
         async def work(data):
             async with h.lock:
                 if (h.rt.epoch, h.revision) != epoch:
                     raise Problem("状态已变化，请刷新后重选", 409, "stale_confirmation")
+                if action == "disconnect-all":
+                    return await h.rt.disconnect()
                 return await h.rt.service(action == "start")
 
         return task(h, work, 1, [])
@@ -324,7 +357,7 @@ async def node_save(request: Request, body: NodeInput):
         new.nodes[key] = dict(id=key, subscription_id=None, **node)
         changed = await h.rt.apply(new)
         if changed:
-            h.results.pop(key, None)
+            h.checks.invalidate([key])
         h.events.write("instance", f"自建节点 #{key} 已保存", node_id=key)
         return dict(
             id=key,
@@ -347,7 +380,7 @@ async def node_delete(request: Request, key: int, body: Model = Model()):
         )
         del new.nodes[key]
         await h.rt.apply(new)
-        h.results.pop(key, None)
+        h.checks.invalidate([key])
         h.events.write("instance", f"自建节点 #{key} 已删除", node_id=key)
         return dict(status="success", revision=h.revision)
 
@@ -434,8 +467,7 @@ async def subscription(request: Request, body: dict = {}):
             subscriptions.address(item["url"])
             item["name"] = item["name"].strip()
         changed = await h.rt.apply(new)
-        for nid in removed:
-            h.results.pop(nid, None)
+        h.checks.invalidate(removed)
         saved = new.subscriptions.get(key)
         h.events.write(
             "subscription", f"订阅 #{key} " + ("已保存" if saved else "已删除"), subscription_id=key

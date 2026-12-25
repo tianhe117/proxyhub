@@ -276,7 +276,7 @@ def provider(nodes, mapping, environment=None):
     )
 
 
-def manual(inputs, members, default, mapping):
+def pooled_gateway(inputs, members, default, mapping):
     ids = sorted(members)
     return {
         "listeners": [dict(listener(i), proxy="pick") for i in inputs],
@@ -297,11 +297,12 @@ def manual(inputs, members, default, mapping):
 class Gateway(Instance):
     """An explicit REJECT selection temporarily isolates a managed upstream."""
 
+    counter = None
     blocked = None
     pending = None
 
     @property
-    def manual(self):
+    def pooled(self):
         return "proxy-groups" in self.config
 
     async def read_pick(self):
@@ -329,20 +330,30 @@ class Gateway(Instance):
 
     async def inspect(self):
         await super().inspect()
-        if self.manual:
+        if self.pooled:
             self.current = await self.read_pick()
             if self.pending is not None:
-                if self.current != self.pending:
+                before, target = self.pending
+                if self.current != before:
                     await self.clear()
+                actual = f"#{self.current}" if self.current else "阻断"
+                self.rt.h.events.write(
+                    "switch",
+                    f"{self.name} 切换复核，目标 #{target}，实际 {actual}",
+                    self.current != target,
+                    outbound_id=self.key,
+                )
                 self.pending = None
+                if self.current is not None:
+                    self.blocked = None
             if self.current is None and self.blocked is None:
                 raise Problem(self.name + " 拒绝转发", 503, "blocked")
 
     async def start(self):
-        if self.manual:
+        if self.pooled:
             self.rt.ports.references[self] = {p["port"] for p in self.config["proxies"]}
         await super().start()
-        if self.manual and f"n{self.current}" != self.config["proxy-groups"][0]["default-selected"]:
+        if self.pooled and f"n{self.current}" != self.config["proxy-groups"][0]["default-selected"]:
             raise Problem(self.name + " 启动目标不符", 503, "wrong_target")
 
     async def select(self, target, cleanup=True):
@@ -357,7 +368,7 @@ class Gateway(Instance):
             actual = await self.read_pick()
         except Problem:
             if cleanup:
-                self.pending = before
+                self.pending = (before, target)
             raise
         self.current = actual
         self.unknown = False

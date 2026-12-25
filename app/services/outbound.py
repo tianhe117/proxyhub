@@ -14,12 +14,12 @@ class Members(Model):
 class Create(Members):
     node_ids: list[int] = []
     name: str = Field(pattern=r"\S")
-    type: Literal["MANUAL"] = "MANUAL"
+    type: Literal["MANUAL", "AUTO"] = "MANUAL"
 
 
 class Rename(Model):
-    name: str = Field(pattern=r"\S")
-    type: Literal["MANUAL"] = "MANUAL"
+    name: str = Field(default=None, pattern=r"\S")
+    type: Literal["MANUAL", "AUTO"] = None
 
 
 class Selection(Model):
@@ -38,7 +38,7 @@ def configure(new, key, method, action, body):
         if method != "POST" or action:
             raise Problem("出站不存在", 404, "not_found")
         cfg = Create.model_validate(body)
-        o = dict(id=key, type="MANUAL", name=cfg.name.strip(), node_ids=[], default_node_id=None)
+        o = dict(id=key, type=cfg.type, name=cfg.name.strip(), node_ids=[], default_node_id=None)
         new.outs[key] = o
     elif method == "DELETE" and not body:
         refs = new.bindings(key)
@@ -52,7 +52,13 @@ def configure(new, key, method, action, body):
         del new.outs[key]
         return
     elif method == "PATCH" and not action:
-        o["name"] = Rename.model_validate(body).name.strip()
+        cfg = Rename.model_validate(body)
+        if cfg.name:
+            o["name"] = cfg.name.strip()
+        if cfg.type:
+            o["type"] = cfg.type
+        if not body:
+            raise Problem("请指定名称或类型")
         return
     elif action == "members" and method == "PUT":
         cfg = Members.model_validate(body)
@@ -89,6 +95,8 @@ def selection(old, new, key, path):
     if key not in old.outs or key not in new.outs:
         return False
     a, b = old.outs[key], new.outs[key]
+    if b["type"] != "MANUAL":
+        return False
     return path.endswith("/selection") or (
         path.endswith("/members")
         and a["node_ids"] == b["node_ids"]

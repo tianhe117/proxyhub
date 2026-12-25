@@ -258,8 +258,7 @@ async def run(h, sid, sync, original, data):
                 invalid, result = merge(h, new, sid, env, items, skipped)
             data["stage"] = stage = "应用" if sync else "保存"
             changed = await h.rt.apply(new)
-            for nid in invalid:
-                h.results.pop(nid, None)
+            h.checks.invalidate(invalid)
             message = prefix + "成功"
             if sync:
                 message += "，新增 {added}，修改 {updated}，删除 {removed}，跳过 {skipped}".format(

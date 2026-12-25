@@ -5,7 +5,8 @@ from contextlib import suppress
 import httpx
 
 from ..models import Problem
-from .mihomo import Gateway, Instance, gateway, manual, provider, reclaim, version
+from ..services.auto import align
+from .mihomo import Gateway, Instance, gateway, pooled_gateway, provider, reclaim, version
 from .ports import LOOP, Allocator, can_bind, owned
 
 
@@ -76,6 +77,8 @@ class Runtime:
             try:
                 await inst.inspect()
                 inst.unknown = False
+                if key > 0:
+                    align(self.h, inst)
                 self.errors.pop(key, None)
             except Problem as exc:
                 inst.unknown = True
@@ -108,7 +111,9 @@ class Runtime:
             if self.enabled and inputs and o["type"] == "DIRECT":
                 configs[key] = gateway(inputs)
             elif self.enabled and inputs and o["node_ids"] and self.h.core["installed"]:
-                configs[key] = manual(inputs, o["node_ids"], o["default_node_id"], self.mapping)
+                configs[key] = pooled_gateway(
+                    inputs, o["node_ids"], o["default_node_id"], self.mapping
+                )
         return configs
 
     def precheck(self, config):
@@ -139,7 +144,7 @@ class Runtime:
             raise Problem("原实例尚未退出", 409, "busy")
         self.epoch += 1
         try:
-            if inst.key > 0 and inst.manual:
+            if inst.key > 0 and inst.pooled:
                 target = inst.config["proxy-groups"][0]["default-selected"]
                 await self.verify(int(target[1:]))
             await inst.start()
@@ -147,6 +152,8 @@ class Runtime:
             await inst.stop()
             raise
         self.live[key] = inst
+        if key > 0:
+            align(self.h, inst)
         watcher = asyncio.create_task(self.watch_exit(inst, inst.proc))
         self.watchers.add(watcher)
         watcher.add_done_callback(self.watchers.discard)
@@ -162,9 +169,9 @@ class Runtime:
             self.h.events.write("instance", inst.name + " 已停止")
         self.errors.pop(key, None)
 
-    async def launch(self, key, cfg):
+    async def launch(self, key, cfg, prepared=None):
         try:
-            await self.start(await self.prepare(key, cfg))
+            await self.start(prepared or await self.prepare(key, cfg))
         except (Problem, OSError, TimeoutError) as exc:
             reason = str(exc) if isinstance(exc, Problem) else "实例启动失败"
             self.errors[key] = reason
@@ -189,6 +196,36 @@ class Runtime:
             errors=list(self.errors.values()),
             service_enabled=self.enabled,
             gateways=sum(k > 0 for k in self.live),
+        )
+
+    async def convert(self, new, key):
+        # OUT-05 deliberately commits before restarting. Never roll back the type.
+        h = self.h
+        cfg = self.plans(new)[key] if key in self.live else None
+        prepared = await self.prepare(key, cfg) if cfg else None
+        try:
+            new.commit(h.db, h.net)
+            h.net = new
+            h.revision += 1
+            if prepared is None:
+                return []
+            await self.stop(key)
+            await self.launch(key, cfg, prepared)
+            return [key]
+        finally:
+            if prepared and self.live.get(key) is not prepared:
+                await prepared.stop()
+
+    async def disconnect(self):
+        errors = []
+        for key, gw in self.live.items():
+            if key > 0 and not await gw.clear():
+                errors.append(dict(outbound_id=key, message=f"Gateway #{key} 连接清理失败"))
+        return dict(
+            status="partial" if errors else "success",
+            errors=errors,
+            gateways=sum(k > 0 for k in self.live),
+            service_enabled=self.enabled,
         )
 
     async def reconcile(self, new):
@@ -238,7 +275,7 @@ class Runtime:
                         await self.isolate(True, providers)
                     except Problem:
                         for k, gw in list(self.live.items()):
-                            if k > 0 and gw.manual and self.depends(gw, providers):
+                            if k > 0 and gw.pooled and self.depends(gw, providers):
                                 await self.stop(k)
                                 self.errors[k] = gw.name + " 回滚保护性停止"
                                 previous.add(k)
@@ -320,9 +357,22 @@ class Runtime:
             for nid in self.h.net.outs[inst.key]["node_ids"]
         )
 
+    async def block(self, gw, target):
+        try:
+            if not await gw.select(None):
+                raise Problem("阻断时连接清理失败", 503, "block_failed")
+        except Problem:
+            await self.stop(gw.key)
+            self.errors[gw.key] = gw.name + " 无法确认阻断，已停止"
+            self.h.events.write("instance", self.errors[gw.key], True)
+            return
+        gw.blocked = target
+        self.epoch += 1
+        self.h.events.write("instance", f"{gw.name} 节点 #{target} 入口不可用，已阻断", True)
+
     async def isolate(self, planned, sources):
         for key, inst in list(self.live.items()):
-            if key <= 0 or not inst.manual or inst.blocked is not None:
+            if key <= 0 or not inst.pooled or inst.blocked is not None:
                 continue
             if not self.depends(inst, sources):
                 continue
@@ -332,9 +382,11 @@ class Runtime:
                     continue
                 if not planned and self.valid(target):
                     continue
+                if not planned:
+                    await self.block(inst, target)
+                    continue
                 inst.blocked = target
-                if not await inst.select(None, cleanup=not planned):
-                    raise Problem("阻断时连接清理失败", 503, "block_failed")
+                await inst.select(None, cleanup=False)
             except Problem:
                 if planned:
                     raise
@@ -353,6 +405,7 @@ class Runtime:
                 ):
                     continue
                 await inst.select(inst.blocked, cleanup=False)
+                align(self.h, inst)
                 inst.blocked = None
                 self.h.events.write("instance", inst.name + " 已解除阻断")
                 self.epoch += 1

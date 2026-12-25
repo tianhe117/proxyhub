@@ -6,6 +6,7 @@ from fastapi.responses import PlainTextResponse
 
 from ..auth import hasher, matches
 from ..models import Account, Health, Login, Problem
+from ..services.auto import INTERVAL
 
 router = APIRouter()
 
@@ -70,7 +71,7 @@ async def settings(request: Request):
         online=True,
         web=h.config.web,
         supervisor_interval=h.config.supervisor.interval,
-        auto_interval=5,
+        auto_interval=INTERVAL,
         health=h.health,
         defaults=Health(),
         core=h.core,
@@ -87,10 +88,11 @@ async def health(body: Health, request: Request):
         h.check(request)
         with h.db:
             h.db.execute("INSERT OR REPLACE INTO settings VALUES(1,?)", (body.model_dump_json(),))
+        reset = []
         cleared = 0
         if h.health.basis() != body.basis():
             cleared = len(h.results)
-            h.results.clear()
+            reset = h.checks.invalidate(h.net.nodes)
             h.checks.version += 1
         h.health = body
         async with h.checks.limit:
@@ -102,7 +104,7 @@ async def health(body: Health, request: Request):
             health=body,
             revision=h.revision,
             cleared=cleared,
-            reset_outbound_ids=[],
+            reset_outbound_ids=reset,
         )
 
 
