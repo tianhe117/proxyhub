@@ -5,30 +5,62 @@ def ref(item):
     return dict(id=item["id"], name=item["name"])
 
 
+def node_views(h):
+    nodes = {}
+    for key, item in h.net.nodes.items():
+        params = item["params"]
+        nodes[key] = dict(
+            **ref(item),
+            source_id="self",
+            source_name="自建",
+            protocol=item["protocol"],
+            server=params["server"],
+            port=params.get("port"),
+            port_range=params.get("ports"),
+            ready=h.rt.valid(key),
+            health=h.results.get(
+                key, dict(state="unknown", time=None, source=None, latency_ms=None, reason=None)
+            ),
+            outbounds=[ref(o) for o in h.net.outs.values() if key in o["node_ids"]],
+        )
+    return nodes
+
+
 def snapshot(h):
     net, rt = h.net, h.rt
+    nodes = node_views(h)
     outputs = {}
     for key, o in net.outs.items():
         inst = rt.live.get(key)
         running = bool(inst and inst.alive)
         if not rt.enabled:
             state = "stopped"
+        elif o["type"] != "DIRECT" and not o["node_ids"]:
+            state = "empty"
         elif not net.bindings(key):
             state = "unbound"
         elif not running:
             state = "failed"
+        elif inst.blocked is not None:
+            state = "blocked"
         elif inst.unknown:
             state = "unknown"
-        else:
+        elif o["type"] == "DIRECT":
             state = "direct"
+        else:
+            state = "selected" if inst.current in o["node_ids"] else "unknown"
         outputs[key] = {
             **o,
             "inbounds": [ref(i) for i in net.bindings(key)],
             "running": running,
             "state": state,
-            "current_node_id": None,
-            "members": [],
-            "reason": rt.errors.get(key)
+            "current_node_id": inst.current if state == "selected" else None,
+            "members": [nodes[k] for k in o["node_ids"]],
+            "all_failed": bool(o["node_ids"])
+            and all(nodes[k]["health"]["state"] == "failed" for k in o["node_ids"]),
+            "reason": (
+                "Provider 入口不可用，转发阻断" if state == "blocked" else rt.errors.get(key)
+            )
             or ("未安装内核" if state == "failed" and not h.core["installed"] else None),
         }
     inputs = []
@@ -63,6 +95,13 @@ def snapshot(h):
             "outbound": ref(out) if out else None,
         }
         inputs.append(item)
+        current = nodes.get(out["current_node_id"]) if out else None
+        result = dict(
+            state=out["state"] if out else "unbound",
+            current_node_id=current["id"] if current else None,
+        )
+        if current:
+            result.update(name=current["name"], source_id="self", source_name="自建")
         routes.append(
             dict(
                 inbound=item,
@@ -70,8 +109,8 @@ def snapshot(h):
                 outbound={k: out[k] for k in ("id", "name", "type", "default_node_id")}
                 if out
                 else None,
-                exit=dict(state=out["state"] if out else "unbound", current_node_id=None),
-                health=None,
+                exit=result,
+                health=current["health"] if current else None,
                 reason=out["reason"] if out else None,
             )
         )
@@ -93,15 +132,21 @@ def snapshot(h):
         service_enabled=rt.enabled,
         service_state=state,
         core=h.core,
-        providers=dict(running=0, total=0),
+        providers=dict(
+            running=int(bool(rt.live.get(0) and rt.live[0].alive)), total=int(bool(nodes))
+        ),
         gateways=dict(running=running, total=sum(bool(o["inbounds"]) for o in outputs.values())),
         stats=dict(
             inbounds=dict(total=len(inputs), listening=count),
             outbounds=dict(total=len(outputs), running=running),
-            nodes=dict(total=0, healthy=0),
+            nodes=dict(
+                total=len(nodes),
+                healthy=sum(n["health"]["state"] == "success" for n in nodes.values()),
+            ),
             subscriptions=dict(total=0, failed=0),
         ),
         routes=routes,
+        nodes=list(nodes.values()),
         errors=list(rt.errors.values()),
         inbounds=inputs,
         outbounds=list(outputs.values()),

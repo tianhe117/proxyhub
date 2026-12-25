@@ -7,18 +7,22 @@ LOOP = "127.0.0.1"
 ANY = "0.0.0.0"
 
 
-def available(host, port, udp=True):
-    for typ in [socket.SOCK_STREAM, socket.SOCK_DGRAM] if udp else [socket.SOCK_STREAM]:
-        with socket.socket(socket.AF_INET, typ) as sock:
-            try:
-                if typ == socket.SOCK_STREAM:
-                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                sock.bind((host, port))
-                if typ == socket.SOCK_STREAM:
-                    sock.listen()
-            except OSError:
-                return False
+def can_bind(host, port, proto):
+    typ = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
+    with socket.socket(socket.AF_INET, typ) as sock:
+        try:
+            if proto == "tcp":
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind((host, port))
+            if proto == "tcp":
+                sock.listen()
+        except OSError:
+            return False
     return True
+
+
+def available(host, port, udp=True):
+    return can_bind(host, port, "tcp") and (not udp or can_bind(host, port, "udp"))
 
 
 class Allocator:

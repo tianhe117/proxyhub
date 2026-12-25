@@ -1274,9 +1274,45 @@ td .group-toggle {
   }
 }
 @media (max-width: 900px) {
-  nav a:is([href="/subscriptions"],[href="/nodes"],[href="/inbounds"],[href="/routes"]) { display:none; }
+  nav a:is([href="/subscriptions"], [href="/nodes"], [href="/inbounds"], [href="/routes"]) {
+    display: none;
+  }
 }
-#error:empty, #formError:empty { display:none; }
-#formError { color:#b4443a; }
-dialog footer { overflow-wrap:anywhere; }
-dialog footer #error { max-height:20dvh; overflow:auto; }
+#error:empty,
+#formError:empty {
+  display: none;
+}
+#formError {
+  color: #b4443a;
+}
+dialog footer {
+  overflow-wrap: anywhere;
+}
+dialog footer #error {
+  max-height: 20dvh;
+  overflow: auto;
+}
+#toast {
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+dialog header h2 {
+  max-height: 18dvh;
+  overflow: auto;
+}
+.member > *,
+.member label > span {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .manual-pool td [data-act="switch"] {
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .output-head .group-toggle {
+    overflow-wrap: anywhere;
+  }
+  .compact-output table {
+    width: 100%;
+  }
+}

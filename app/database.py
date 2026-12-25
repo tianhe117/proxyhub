@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -10,6 +11,8 @@ from .models import Health
 def database(root):
     path = root / "proxyhub.db"
     first = not path.exists()
+    if first and (root / "proxyhub.lock").stat().st_size:
+        raise RuntimeError("已初始化目录缺少数据库，请恢复备份")
     if first:
         path.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(path, check_same_thread=False)) as db:
@@ -34,6 +37,7 @@ def database(root):
             health = Health.model_validate_json(row[0]) if row else Health()
         except Exception:
             raise RuntimeError("数据库、管理员凭据或检测设置损坏，请检查备份") from None
+        (root / "proxyhub.lock").write_text("initialized\n")
         path.chmod(0o600)
         yield db, username, encoded, health
 
@@ -42,7 +46,6 @@ class Network:
     """One committed snapshot. Build candidates separately while waiting for cores."""
 
     def __init__(self, db):
-        import json
 
         self.ins = {}
         self.outs = {}
@@ -73,7 +76,6 @@ class Network:
         return row[0] + 1 if row else 1
 
     def commit(self, db, old):
-        import json
 
         with db:
             for table, before, after in (
@@ -86,7 +88,9 @@ class Network:
                         db.execute("DELETE FROM outbound_members WHERE outbound_id=?", (key,))
                     db.execute(f"DELETE FROM {table} WHERE id=?", (key,))
                 for key, item in after.items():
-                    if before.get(key) == item:
+                    if json.dumps(before.get(key), sort_keys=True) == json.dumps(
+                        item, sort_keys=True
+                    ):
                         continue
                     values = dict(item)
                     members = values.pop("node_ids", None)

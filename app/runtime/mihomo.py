@@ -68,6 +68,8 @@ def reclaim(root):
             work.is_relative_to(runtime)
             and Path(item[2].removesuffix(" (deleted)")).name == "mihomo"
         ):
+            if work in owners:
+                raise RuntimeError("检测到重复的残留内核，请检查运行目录")
             owners[work] = item
     for folder, item in owners.items():
         marker = folder / "process.json"
@@ -86,6 +88,8 @@ def reclaim(root):
                     raise RuntimeError("残留内核尚未退出")
     for marker in runtime.glob("*/*/process.json"):
         marker.unlink()
+    for path in runtime.glob("*/*/config.yaml"):
+        path.unlink()
 
 
 async def command(binary, *args):
@@ -224,5 +228,112 @@ class Instance:
         if self.proc:
             (self.folder / "process.json").unlink(missing_ok=True)
             (self.folder / "config.yaml").unlink(missing_ok=True)
+            # A later rollback may already be using this same work directory.
+            self.proc = None
         self.rt.ports.reserved.discard(self.port)
         self.rt.ports.references.pop(self, None)
+
+
+def provider(nodes, mapping):
+    return dict(
+        listeners=[
+            dict(
+                name=f"node{k}", type="socks", listen=LOOP, port=mapping[k], udp=True, proxy=f"n{k}"
+            )
+            for k in nodes
+        ],
+        proxies=[{**n["params"], "name": f"n{k}"} for k, n in nodes.items()],
+    )
+
+
+def manual(inputs, members, default, mapping):
+    ids = sorted(members)
+    return {
+        "listeners": [dict(listener(i), proxy="pick") for i in inputs],
+        "proxies": [
+            dict(name=f"n{k}", type="socks5", server=LOOP, port=mapping[k], udp=True) for k in ids
+        ],
+        "proxy-groups": [
+            {
+                "name": "pick",
+                "type": "select",
+                "proxies": [f"n{k}" for k in ids] + ["REJECT"],
+                "default-selected": f"n{default}",
+            }
+        ],
+    }
+
+
+class Gateway(Instance):
+    """An explicit REJECT selection temporarily isolates a managed upstream."""
+
+    blocked = None
+    pending = None
+
+    @property
+    def manual(self):
+        return "proxy-groups" in self.config
+
+    async def read_pick(self):
+        for _ in range(2):
+            try:
+                target = (await self.request("proxies/pick")).get("now")
+                if target == "REJECT":
+                    return None
+                if target in self.config["proxy-groups"][0]["proxies"]:
+                    return int(target[1:])
+            except Problem:
+                continue
+        self.current = None
+        self.unknown = True
+        raise Problem(f"{self.name} 选择未知", 503, "unknown")
+
+    async def clear(self):
+        try:
+            await self.request("connections", "DELETE")
+        except Problem:
+            self.rt.h.events.write("connections", self.name + " 旧连接清理失败", True)
+            return False
+        self.rt.h.events.write("connections", self.name + " 已断开旧连接")
+        return True
+
+    async def inspect(self):
+        await super().inspect()
+        if self.manual:
+            self.current = await self.read_pick()
+            if self.pending is not None:
+                if self.current != self.pending:
+                    await self.clear()
+                self.pending = None
+            if self.current is None and self.blocked is None:
+                raise Problem(self.name + " 拒绝转发", 503, "blocked")
+
+    async def start(self):
+        if self.manual:
+            self.rt.ports.references[self] = {p["port"] for p in self.config["proxies"]}
+        await super().start()
+        if self.manual and f"n{self.current}" != self.config["proxy-groups"][0]["default-selected"]:
+            raise Problem(self.name + " 启动目标不符", 503, "wrong_target")
+
+    async def select(self, target, cleanup=True):
+        before = await self.read_pick()
+        if before == target:
+            self.current = before
+            return True
+        name = f"n{target}" if target is not None else "REJECT"
+        with suppress(Problem):
+            await self.request("proxies/pick", "PUT", json={"name": name})
+        try:
+            actual = await self.read_pick()
+        except Problem:
+            if cleanup:
+                self.pending = before
+            raise
+        self.current = actual
+        self.unknown = False
+        if actual == before:
+            raise Problem("切换失败，原选择和连接保留", 409, "switch_failed")
+        ok = await self.clear() if cleanup else True
+        if actual != target:
+            raise Problem("实际选择与目标不符，请刷新", 409, "wrong_target")
+        return ok

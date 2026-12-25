@@ -19,6 +19,7 @@ from .database import Network, database
 from .logs import Events
 from .models import Problem
 from .runtime.control import Runtime
+from .services.checks import Checks
 
 BASE = Path(__file__).parent
 PAGES = {
@@ -43,6 +44,7 @@ class Hub:
         self.revision = secrets.randbits(44)
         self.core = dict(installed=False, version=None, previous_version=None)
         self.results = {}
+        self.checks = Checks(self)
         self.net = Network(db)
         if any(i["port"] == config.web.port for i in self.net.ins.values()):
             raise RuntimeError("Web 端口与已保存入站冲突")

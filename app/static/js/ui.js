@@ -57,7 +57,7 @@ export function error(e) {
 }
 export function modal(name, body, submit, callback, wide = false) {
   dialog.className = wide ? "wide" : ""
-  dialog.innerHTML = `<form autocomplete="off"><header class="line"><h2 id="title">${esc(name)}</h2><button aria-label="关闭" type="button" data-act="close">×</button></header>
+  dialog.innerHTML = `<form method="post" autocomplete="off"><header class="line"><h2 id="title">${esc(name)}</h2><button aria-label="关闭" type="button" data-act="close">×</button></header>
     <div class="body">${body}</div>
     <footer><div id="error" role="alert"></div><div class="actions">${btn("close", submit ? "取消" : "关闭")}${submit ? `<button class="${submit === "删除" ? "danger" : "primary"}">${submit}</button>` : ""}</div></footer></form>`
   if (!dialog.open) dialog.showModal()
@@ -66,7 +66,7 @@ export function modal(name, body, submit, callback, wide = false) {
     e.preventDefault()
     if (form.inert || !callback) return
     form.inert = true
-    const submitButton = $("footer button:last-child",form)
+    const submitButton = $("footer button:last-child", form)
     submitButton.textContent = "正在处理…"
     try {
       const msg = await callback(fields(form), form)
@@ -83,17 +83,24 @@ export function modal(name, body, submit, callback, wide = false) {
   }
   return form
 }
-dialog.oncancel = e => { if ($("form",dialog)?.inert) e.preventDefault() }
+dialog.oncancel = (e) => {
+  if ($("form", dialog)?.inert) e.preventDefault()
+}
 dialog.onclose = () => {
   if (!dialog.open) dialog.replaceChildren()
 }
 actions.close = () => dialog.close()
 export const confirmAction = (name, msg, fn, submit = "确认") => modal(name, `<p>${esc(msg)}</p>`, submit, fn)
 export function del(item, fn) {
-  confirmAction("确认删除", `删除「${item.name}」？已有引用时将保留配置。`, async () => {
-    await fn()
-    return "已删除"
-  }, "删除")
+  confirmAction(
+    "确认删除",
+    `删除「${item.name}」？已有引用时将保留配置。`,
+    async () => {
+      await fn()
+      return "已删除"
+    },
+    "删除",
+  )
 }
 export const tabs = (items, current) =>
   `<div class="tabs">${Object.entries(items)

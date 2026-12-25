@@ -123,3 +123,14 @@ def test_service(core, client):
         assert result["status"] == "partial" and "7891/UDP" in str(result["errors"])
     assert wait_task(c, save(c, "/service/start", {}))["gateways"] == 1
     assert not available("0.0.0.0", 7891)
+
+
+def test_change_udp_conflict(core, client):
+    c = client
+    save(c, "/inbounds", dict(name="M", port=7891, options={"udp": False}))
+    save(c, "/routes/1", dict(outbound_id=1), "PUT")
+    pid = c.app.state.hub.rt.live[1].proc.pid
+    with socket.socket(type=socket.SOCK_DGRAM) as udp:
+        udp.bind(("0.0.0.0", 7891))
+        assert "UDP" in save(c, "/inbounds/1", dict(options={"udp": True}), "PATCH", 409)["message"]
+        assert c.app.state.hub.rt.live[1].proc.pid == pid

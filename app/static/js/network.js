@@ -1,152 +1,238 @@
-import {api,label,useRevision,page} from "./api.js"
-import {$,mobile,esc,btn,add,tag,subtext,title,table,empty,actions,modal,del,confirmAction,field,pick,hint,toast,refresh,dialog,error} from "./ui.js"
+import { nodes, health } from "./nodes.js"
+import { outbounds } from "./outbounds.js"
+import { api, label, useRevision, page } from "./api.js"
+import {
+  $,
+  mobile,
+  esc,
+  btn,
+  add,
+  tag,
+  subtext,
+  title,
+  table,
+  empty,
+  actions,
+  modal,
+  del,
+  confirmAction,
+  field,
+  pick,
+  hint,
+  toast,
+  refresh,
+  dialog,
+  error,
+} from "./ui.js"
 
-let data, seq=0
-const names={mixed:"Mixed",http:"HTTP",socks5:"SOCKS5",shadowsocks:"Shadowsocks",vmess:"VMess"}
-const states={unbound:"未绑定",stopped:"服务已停止",empty:"空池",failed:"启动失败",blocked:"转发阻断",unknown:"未知",direct:"直连"}
-const status=o=>tag(o.state==="direct"||o.state==="selected"?"运行中":states[o.state],
-  ["failed","blocked","unknown"].includes(o.state)?"bad":o.running?"ok":"")
-const input=id=>data.inbounds.find(i=>i.id===id)
-const out=id=>data.outbounds.find(o=>o.id===id)
-const listen=i=>i.listening?tag("监听中","ok"):tag("未监听")
-const addr=i=>"0.0.0.0:"+i.port
-const describe=i=>esc(i.name)+subtext(names[i.protocol]+" · #"+i.id)
-const check=(ok,msg)=>{if(!ok)throw Error(msg)}
-
-export async function network(auto=false) {
-  const order=++seq
-  const next=await api("/dashboard")
-  if(order!==seq || dialog.open || (auto && getSelection().toString()))return
-  if(auto && JSON.stringify(data)===JSON.stringify(next)) return
-  data=useRevision(next)
-  const y=scrollY
-  ;({dashboard, routes, inbounds, outbounds})[page]()
-  window.scrollTo(0,y)
+export let data
+let seq = 0
+const names = { mixed: "Mixed", http: "HTTP", socks5: "SOCKS5", shadowsocks: "Shadowsocks", vmess: "VMess" }
+const states = {
+  unbound: "未绑定",
+  stopped: "服务已停止",
+  empty: "空池",
+  failed: "启动失败",
+  blocked: "转发阻断",
+  unknown: "未知",
+  direct: "直连",
+}
+export const status = (o) =>
+  tag(
+    o.state === "direct" || o.state === "selected" ? "运行中" : states[o.state],
+    ["failed", "blocked", "unknown"].includes(o.state) ? "bad" : o.running ? "ok" : "",
+  )
+const input = (id) => data.inbounds.find((i) => i.id === id)
+const listen = (i) => (i.listening ? tag("监听中", "ok") : tag("未监听"))
+const addr = (i) => "0.0.0.0:" + i.port
+const describe = (i) => esc(i.name) + subtext(names[i.protocol] + " · #" + i.id)
+const check = (ok, msg) => {
+  if (!ok) throw Error(msg)
 }
 
-if(["dashboard","inbounds","routes","outbounds"].includes(page)) {
-  setInterval(()=>{
+export async function network(auto = false) {
+  const order = ++seq
+  const next = await api("/dashboard")
+  if (order !== seq || dialog.open || (auto && getSelection().toString())) return
+  if (auto && JSON.stringify(data) === JSON.stringify(next)) return
+  data = useRevision(next)
+  const y = scrollY
+  ;({ dashboard, routes, inbounds, outbounds, nodes })[page]()
+  window.scrollTo(0, y)
+}
+
+if (["dashboard", "inbounds", "routes", "outbounds", "nodes"].includes(page)) {
+  setInterval(() => {
     if (!document.hidden && !dialog.open) network(true).catch(error)
-  },5000)
+  }, 5000)
 }
 
-function dashboard(){
-  const d=data, s=d.stats
-  const titles={stopped:"代理服务已停止",running:"代理服务运行中",no_core:"等待安装内核",idle:"服务已开启 · 暂无监听",partial:"代理服务部分异常"}
-  const stats=[
-    ["inbounds","入站",s.inbounds.listening+" 个监听中"],["outbounds","出站",s.outbounds.running+" 个运行中"],
-    ["nodes","节点",s.nodes.healthy+" 个健康"],["subscriptions","订阅",s.subscriptions.failed+" 个同步异常"]]
-  $("#page").innerHTML=`<section class="hero ${d.service_enabled?"":"off"}"><div>
+function dashboard() {
+  const d = data,
+    s = d.stats
+  const titles = {
+    stopped: "代理服务已停止",
+    running: "代理服务运行中",
+    no_core: "等待安装内核",
+    idle: "服务已开启 · 暂无监听",
+    partial: "代理服务部分异常",
+  }
+  const stats = [
+    ["inbounds", "入站", s.inbounds.listening + " 个监听中"],
+    ["outbounds", "出站", s.outbounds.running + " 个运行中"],
+    ["nodes", "节点", s.nodes.healthy + " 个健康"],
+    ["subscriptions", "订阅", s.subscriptions.failed + " 个同步异常"],
+  ]
+  $("#page").innerHTML = `<section class="hero ${d.service_enabled ? "" : "off"}"><div>
     <div class="heroTitle"><span class="light"></span>${titles[d.service_state]}</div>
-    <div class="metrics"><span>Mihomo ${esc(d.core.version||"未安装")}</span><span>Provider <b>${d.providers.running} / ${d.providers.total}</b></span><span>Gateway <b>${d.gateways.running}</b></span></div></div>
-    <div class="actions">${btn("service",d.service_enabled?"停止服务":"启动服务",d.service_enabled?"stop":"start")}</div></section>
-    ${!d.core.installed?hint('请预装 Mihomo 后重启应用。<a href="/settings#core">前往内核管理 →</a>'):""}
-    ${d.errors.map(e=>hint(esc(e))).join("")}
-    ${mobile.matches?"":`<div class="stats">${stats.map(([k,name,desc])=>`<a href="/${k}" class="panel stat"><span>${name}</span><strong>${s[k].total}</strong><small>${desc}</small></a>`).join("")}</div>`}
-    <section class="panel">${title("路由概览",d.routes.length,mobile.matches?"":'<a href="/routes">管理路由 →</a>')}${overview()}</section>`
+    <div class="metrics"><span>Mihomo ${esc(d.core.version || "未安装")}</span><span>Provider <b>${d.providers.running} / ${d.providers.total}</b></span><span>Gateway <b>${d.gateways.running}</b></span></div></div>
+    <div class="actions">${btn("service", d.service_enabled ? "停止服务" : "启动服务", d.service_enabled ? "stop" : "start")}</div></section>
+    ${!d.core.installed ? hint('请预装 Mihomo 后重启应用。<a href="/settings#core">前往内核管理 →</a>') : ""}
+    ${d.errors.map((e) => hint(esc(e))).join("")}
+    ${mobile.matches ? "" : `<div class="stats">${stats.map(([k, name, desc]) => `<a href="/${k}" class="panel stat"><span>${name}</span><strong>${s[k].total}</strong><small>${desc}</small></a>`).join("")}</div>`}
+    <section class="panel">${title("路由概览", d.routes.length, mobile.matches ? "" : '<a href="/routes">管理路由 →</a>')}${overview()}</section>`
 }
-async function impact(method,path,body={}) {
-  const result=await api("/impact","POST",{method,path,body})
-  const affected=result.affected.inbounds.map(label).join("、")
-  return {...result,message:result.message+(affected?" 关联入站 · "+affected:"")}
+export async function impact(method, path, body = {}) {
+  const result = await api("/impact", "POST", { method, path, body })
+  const affected = result.affected.inbounds.map(label).join("、")
+  return { ...result, message: result.message + (affected ? " 关联入站 · " + affected : "") }
 }
-export async function waitTask(id,progress=()=>{}) {
-  while(true){
-    const t=await api("/tasks/"+id)
+export async function waitTask(id, progress = () => {}) {
+  while (true) {
+    const t = await api("/tasks/" + id)
     progress(t)
-    if(t.result)return t.result
-    await new Promise(resolve=>setTimeout(resolve,250))
+    if (t.result) return t.result
+    await new Promise((resolve) => setTimeout(resolve, 250))
   }
 }
-actions.service=async action=>{
-  const path="/service/"+action
-  async function run(token){
-    const t=await api(path,"POST",{},token)
-    const result=await waitTask(t.task_id)
-    if(result.status!=="success")return result.message||result.errors.join("、")
-    return action==="stop"?"服务已停止":"服务已开启"
+actions.service = async (action) => {
+  const path = "/service/" + action
+  async function run(token) {
+    const t = await api(path, "POST", {}, token)
+    const result = await waitTask(t.task_id)
+    if (result.status !== "success") return result.message || result.errors.join("、")
+    return action === "stop" ? "服务已停止" : "服务已开启"
   }
-  if(action==="start"){
+  if (action === "start") {
     toast(await run())
     refresh()
-  }else{
-    const scope=await impact("POST",path)
-    confirmAction("停止服务",scope.message,()=>run(scope.confirmation),"停止服务")
+  } else {
+    const scope = await impact("POST", path)
+    confirmAction("停止服务", scope.message, () => run(scope.confirmation), "停止服务")
   }
 }
-function bound(o){
-  return o?`<a href="/outbounds#outbound-${o.id}">${esc(o.name)}</a>`+subtext(o.type):"未绑定"
+function bound(o) {
+  return o ? `<a href="/outbounds#outbound-${o.id}">${esc(o.name)}</a>` + subtext(o.type) : "未绑定"
 }
-function actual(row){
-  return esc(states[row.exit.state])+(row.reason?subtext(esc(row.reason)):"")
+function actual(row) {
+  if (row.exit.state === "selected")
+    return esc(row.exit.name) + subtext(esc(row.exit.source_name) + " · #" + row.exit.current_node_id)
+  return esc(states[row.exit.state]) + (row.reason ? subtext(esc(row.reason)) : "")
 }
-function overview(){
-  if(!data.routes.length)return empty(mobile.matches?"暂无入站":'暂无入站，<a href="/inbounds">前往创建入站</a>')
-  if(mobile.matches)return data.routes.map(r=>{
-    const o=r.outbound
-    const content=`<strong>${esc(r.inbound.name)}</strong>${listen(r)}
-      <span>${o?esc(o.name):"未绑定"}</span><span>—</span>`
-    return o && o.type!=="DIRECT"?`<a href="/outbounds#outbound-${o.id}" class="compact-route">${content}</a>`:`<div class="compact-route">${content}</div>`
-  }).join("")
-  return table(["入站","监听地址","监听状态","绑定出站","实际出口","节点检测"],
-    data.routes.map(r=>[describe(r.inbound),addr(r.inbound),listen(r),bound(r.outbound),actual(r),"—"]))
+function overview() {
+  if (!data.routes.length)
+    return empty(mobile.matches ? "暂无入站" : '暂无入站，<a href="/inbounds">前往创建入站</a>')
+  if (mobile.matches)
+    return data.routes
+      .map((r) => {
+        const o = r.outbound
+        const n = data.nodes.find((n) => n.id === r.exit.current_node_id)
+        const exit = o && o.type !== "DIRECT" ? " → " + esc(n?.name || states[r.exit.state]) : ""
+        const content = `<strong>${esc(r.inbound.name)}</strong>${listen(r)}
+      <span>${o ? esc(o.name) : "未绑定"}${exit}</span><span>${health(n)}</span>`
+        return o && o.type !== "DIRECT"
+          ? `<a href="/outbounds#outbound-${o.id}" class="compact-route">${content}</a>`
+          : `<div class="compact-route">${content}</div>`
+      })
+      .join("")
+  return table(
+    ["入站", "监听地址", "监听状态", "绑定出站", "实际出口", "节点检测"],
+    data.routes.map((r) => [
+      describe(r.inbound),
+      addr(r.inbound),
+      listen(r),
+      bound(r.outbound),
+      actual(r),
+      health(data.nodes.find((n) => n.id === r.exit.current_node_id)),
+    ]),
+  )
 }
-function routes(){
-  $("#page").innerHTML=`<section class="panel">${title("路由绑定",data.routes.length)}
-    ${table(["入站","监听","绑定出站","实际出口","操作"],data.routes.map(r=>{
-      const i=r.inbound,o=r.outbound
-      return [esc(i.name)+subtext(addr(i)),listen(r),bound(o),actual(r),
-        btn("bind",o?"改绑":"绑定",i.id,"link")+(o?btn("unbind","解绑",i.id,"plain bad"):"")]
-    }))}${hint("未绑定或绑定空池时不监听。直连需要明确绑定 DIRECT。多个入站可共享同一出口。")}</section>`
+function routes() {
+  $("#page").innerHTML = `<section class="panel">${title("路由绑定", data.routes.length)}
+    ${table(
+      ["入站", "监听", "绑定出站", "实际出口", "操作"],
+      data.routes.map((r) => {
+        const i = r.inbound,
+          o = r.outbound
+        return [
+          esc(i.name) + subtext(addr(i)),
+          listen(r),
+          bound(o),
+          actual(r),
+          btn("bind", o ? "改绑" : "绑定", i.id, "link") +
+            (o ? btn("unbind", "解绑", i.id, "plain bad") : ""),
+        ]
+      }),
+    )}${hint("未绑定或绑定空池时不监听。直连需要明确绑定 DIRECT。多个入站可共享同一出口。")}</section>`
 }
-function showImpact(form,method,path,body) {
-  const target=$(".hint",form)
-  target.textContent="正在核对影响范围…"
-  impact(method,path,body).then(result=>{
-    if(form.isConnected) target.textContent=result.message
-  }).catch(error)
+export function showImpact(form, method, path, body) {
+  const target = $(".hint", form)
+  target.textContent = "正在核对影响范围…"
+  const seq = (target.dataset.seq = String(Number(target.dataset.seq || 0) + 1))
+  impact(method, path, body)
+    .then((result) => {
+      if (form.isConnected && target.dataset.seq === seq) target.textContent = result.message
+    })
+    .catch(error)
 }
-actions.bind=id=>{
-  const i=input(id)
-  const path="/routes/"+id
-  const choices=data.outbounds.map(o=>[o.id,label(o)+(o.type!=="DIRECT"&&!o.members.length?" · 空池":"")])
-  const form=modal("绑定出站",pick("out",esc(label(i)),choices,i.outbound_id)+hint(""),"保存",async f=>{
-    await api(path,"PUT",{outbound_id:+f.out})
-    return "绑定已保存"
-  })
-  form.onchange=()=>showImpact(form,"PUT",path,{outbound_id:+form.elements.out.value})
+actions.bind = (id) => {
+  const i = input(id)
+  const path = "/routes/" + id
+  const choices = data.outbounds.map((o) => [
+    o.id,
+    label(o) + (o.type !== "DIRECT" && !o.members.length ? " · 空池" : ""),
+  ])
+  const form = modal(
+    "绑定出站",
+    pick("out", esc(label(i)), choices, i.outbound_id) + hint(""),
+    "保存",
+    async (f) => {
+      await api(path, "PUT", { outbound_id: +f.out })
+      return "绑定已保存"
+    },
+  )
+  form.onchange = () => showImpact(form, "PUT", path, { outbound_id: +form.elements.out.value })
   form.onchange()
 }
-actions.unbind=id=>{
-  const i=input(id)
-  confirmAction("解除绑定",`解除 ${label(i)} 与 ${label(i.outbound)} 的绑定？此入站将停止监听，相关连接可能中断。`,async()=>{
-    await api("/routes/"+id,"PUT",{outbound_id:null})
-    return "已解除绑定"
-  },"解绑")
+actions.unbind = (id) => {
+  const i = input(id)
+  confirmAction(
+    "解除绑定",
+    `解除 ${label(i)} 与 ${label(i.outbound)} 的绑定？此入站将停止监听，相关连接可能中断。`,
+    async () => {
+      await api("/routes/" + id, "PUT", { outbound_id: null })
+      return "已解除绑定"
+    },
+    "解绑",
+  )
 }
-function inbounds(){
-  const auth={user:"用户名 / 密码",uuid:"UUID",password:"密码",none:"无"}
-  $("#page").innerHTML=`<section class="panel">${title("用户入站",data.inbounds.length,add("input","新建入站"))}${table(
-    ["名称 / 协议","端口","认证","绑定出站","状态","操作"],data.inbounds.map(i=>[
-      describe(i),i.port,auth[i.auth],esc(i.outbound?.name||"未绑定"),listen(i),
-      btn("input","编辑",i.id,"link")+btn("removeIn","删除",i.id,"plain bad")
-    ]))}</section>`
+function inbounds() {
+  const auth = { user: "用户名 / 密码", uuid: "UUID", password: "密码", none: "无" }
+  $("#page").innerHTML =
+    `<section class="panel">${title("用户入站", data.inbounds.length, add("input", "新建入站"))}${table(
+      ["名称 / 协议", "端口", "认证", "绑定出站", "状态", "操作"],
+      data.inbounds.map((i) => [
+        describe(i),
+        i.port,
+        auth[i.auth],
+        esc(i.outbound?.name || "未绑定"),
+        listen(i),
+        btn("input", "编辑", i.id, "link") + btn("removeIn", "删除", i.id, "plain bad"),
+      ]),
+    )}</section>`
 }
-actions.removeIn=id=>del(input(id),()=>api("/inbounds/"+id,"DELETE"))
+actions.removeIn = (id) => del(input(id), () => api("/inbounds/" + id, "DELETE"))
 
-function outbounds(){
-  const o=data.outbounds[0]
-  const open=location.hash==="#outbound-1" || localStorage.getItem("output.1")==="true"
-  $("#page").innerHTML=mobile.matches?empty("暂无出站"):`<section class="panel">${title("出站管理",1)}${table(
-    ["名称 / 类型","节点池","默认 / 保底","当前出口","状态","操作"],
-    [[`<button class="plain group-toggle" aria-expanded="${open}" data-act="toggleOutput">DIRECT</button>`+subtext("DIRECT · #1"),"—","—",states[o.state],status(o),"—"]])}
-    ${open?hint("关联入站 · "+esc(o.inbounds.map(label).join("、")||"无")+"。全局唯一直连出站，无需节点池。"):""}</section>`
-}
-actions.toggleOutput=(_,b)=>{
-  localStorage.setItem("output.1",b.getAttribute("aria-expanded")!=="true")
-  history.replaceState(null,"","/outbounds")
-  outbounds()
-}
 const ciphers = [
   "aes-256-gcm",
   "aes-128-gcm",
@@ -193,7 +279,11 @@ actions.showPassword = (_, button) => {
   button.textContent = input.type === "password" ? "显示" : "隐藏"
 }
 actions.generateUUID = () => {
-  $("dialog [name=uuid]").value = crypto.randomUUID?.() || "10000000-1000-4000-8000-100000000000".replace(/[018]/g,c=>(c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16))
+  $("dialog [name=uuid]").value =
+    crypto.randomUUID?.() ||
+    "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) =>
+      (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16),
+    )
   $("#error").textContent = ""
 }
 
@@ -205,15 +295,15 @@ function listenerConfig(f) {
     const network = f.network
     if (network === "ws") {
       check(/^\/[^\s]*$/.test(f.wsPath), "WS Path 必须以 / 开头且不含空白字符")
-      return { uuid:f.uuid, alter_id:alterId, network, ws_path: f.wsPath }
+      return { uuid: f.uuid, alter_id: alterId, network, ws_path: f.wsPath }
     }
-    return { uuid:f.uuid, alter_id:alterId, network }
+    return { uuid: f.uuid, alter_id: alterId, network }
   }
   const config = supportsUdp(f.type) ? { udp: f.udp === "on" } : {}
-  if (f.type === "Shadowsocks") return {...config,cipher:f.cipher,password:f.password}
-  config.auth=({"设置认证":"set","无认证":"none","保留原认证":"keep"})[f.mode]
+  if (f.type === "Shadowsocks") return { ...config, cipher: f.cipher, password: f.password }
+  config.auth = { 设置认证: "set", 无认证: "none", 保留原认证: "keep" }[f.mode]
   if (f.mode === "设置认证") check(f.username.trim(), "请输入用户名")
-  return {...config,username:f.username,password:f.password}
+  return { ...config, username: f.username, password: f.password }
 }
 
 actions.input = (id) => {
@@ -224,12 +314,17 @@ actions.input = (id) => {
     ${pick("type", "协议", Object.values(names), names[i?.protocol])}
     ${field("port", "端口（1～9999）", i?.port, "number", "required min=1 max=9999 step=1")}
     <div id="listenerFields"></div>
-    ${hint((i ? "保存后保留原路由，修改监听或认证可能中断连接。" : "新建入站默认不监听，请在路由页绑定出站。"))}`,
+    ${hint(i ? "保存后保留原路由，修改监听或认证可能中断连接。" : "新建入站默认不监听，请在路由页绑定出站。")}`,
     "保存",
     async (f) => {
-      const protocol=Object.keys(names).find(k=>names[k]===f.type)
-      const options=listenerConfig(f)
-      await api(i?"/inbounds/"+id:"/inbounds",i?"PATCH":"POST",{name:f.name,port:Number(f.port),protocol,options})
+      const protocol = Object.keys(names).find((k) => names[k] === f.type)
+      const options = listenerConfig(f)
+      await api(i ? "/inbounds/" + id : "/inbounds", i ? "PATCH" : "POST", {
+        name: f.name,
+        port: Number(f.port),
+        protocol,
+        options,
+      })
       return i ? "已保存，路由绑定不变" : "入站已创建，请在路由页绑定出站"
     },
   )
@@ -257,5 +352,5 @@ actions.input = (id) => {
   }
   form.elements.type.onchange = renderProtocol
   renderProtocol()
-  if(i?.outbound)showImpact(form,"PATCH","/inbounds/"+id,{})
+  if (i?.outbound) showImpact(form, "PATCH", "/inbounds/" + id, {})
 }

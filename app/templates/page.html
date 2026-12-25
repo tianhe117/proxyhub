@@ -12,7 +12,7 @@
 {% macro icon(key) %}<svg aria-hidden="true"><use href="/static/icons/ui.svg#{{key}}"/></svg>{% endmacro %}
 <body data-page="{{page}}">
 {% if page == 'login' %}
-<div class="login"><form class="panel">
+<div class="login"><form class="panel" method="post">
   {{ brand() }}<h1>登录管理台</h1>
   <label>用户名<input name="username" required autocomplete="username"></label>
   <label>密码<input name="password" type="password" required autocomplete="current-password"></label>

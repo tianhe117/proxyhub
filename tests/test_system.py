@@ -103,3 +103,25 @@ def test_settings_logs(client):
     assert logs["items"][0]["id"] > logs["next_before_id"]
     assert client.get("/api/logs?type=system&q=检测").json()["total"] == 1
     assert len(client.get("/api/logs/download").text.splitlines()) == logs["total"]
+
+
+def test_no_core(client):
+    assert (
+        client.post(
+            "/api/nodes", json={"yaml": "{name: A, type: socks5, server: localhost, port: 1070}"}
+        ).status_code
+        == 503
+    )
+    assert client.post("/api/checks", json={"scope": "all"}).status_code == 503
+    assert client.get("/api/dashboard").json()["service_state"] == "no_core"
+    assert client.post("/api/outbounds", json={"name": "M"}).status_code == 201
+
+
+def test_missing_database(tmp_path):
+    with application(tmp_path):
+        pass
+    path = tmp_path / "proxyhub.db"
+    path.rename(tmp_path / "backup")
+    with pytest.raises(RuntimeError, match="缺少数据库"), application(tmp_path):
+        pass
+    assert not path.exists()

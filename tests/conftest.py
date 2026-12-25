@@ -8,6 +8,15 @@ from fastapi.testclient import TestClient
 
 from app.main import application
 
+
+@pytest.fixture
+def tmp_path():
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(prefix="proxyhub-test-") as folder:
+        yield Path(folder)
+
+
 ORIGIN = {"origin": "http://testserver"}
 
 
@@ -44,8 +53,9 @@ def save(c, path, body=None, method="POST", status=None, confirm=False):
         token = c.post("/api/impact", json=dict(method=method, path=path, body=body or {})).json()[
             "confirmation"
         ]
-        c.headers["X-Confirmation"] = token
-    r = c.request(method, "/api" + path, json=body)
+    r = c.request(
+        method, "/api" + path, json=body, headers={"X-Confirmation": token} if confirm else {}
+    )
     if status is not None:
         assert r.status_code == status
     else:
@@ -84,3 +94,53 @@ def probes(core, tmp_path, monkeypatch):
             finally:
                 echo.shutdown()
                 udp.shutdown()
+
+
+@pytest.fixture
+def peers(probes, tmp_path, monkeypatch):
+    import contextlib
+    import ssl
+    import subprocess
+
+    import yaml
+
+    p = probes
+    cert, key = tmp_path / "test.pem", tmp_path / "test.key"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    monkeypatch.setattr(p, "tls", tls, raising=False)
+    monkeypatch.setattr(p, "https_port", p.port(), raising=False)
+    for k, v in (("hits", 0), ("status", 204), ("delay", 0)):
+        monkeypatch.setattr(p, k, dict.fromkeys("AB", v), raising=False)
+    with contextlib.ExitStack() as stack:
+        nodes = []
+        for name in "AB":
+            peer = stack.enter_context(p.Server((p.HOST, 0), p.Peer))
+            peer.node = name
+            item = p.node(name, p.serve(peer))
+            nodes.append(dict(yaml=yaml.safe_dump(item)))
+            stack.callback(peer.shutdown)
+        yield nodes

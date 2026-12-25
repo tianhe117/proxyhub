@@ -91,7 +91,10 @@ async def health(body: Health, request: Request):
         if h.health.basis() != body.basis():
             cleared = len(h.results)
             h.results.clear()
+            h.checks.version += 1
         h.health = body
+        async with h.checks.limit:
+            h.checks.limit.notify_all()
         h.revision += 1
         h.events.write("system", f"检测设置已保存，清除 {cleared} 项结果")
         return dict(
