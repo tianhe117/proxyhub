@@ -23,7 +23,8 @@ app/
 ├── main.py                  应用入口、生命周期和数据目录锁
 ├── config.py                启动配置、路径和默认值
 ├── database.py              SQLite 连接、查询、事务和结构版本
-├── schema.sql               初始表结构及约束
+├── schema.sql               结构版本 1 的基础表和约束
+├── subscriptions.sql        结构版本 2 的订阅表、节点来源外键和唯一索引
 ├── models.py                参数与数据模型
 ├── auth.py                  账号验证和会话
 ├── logs.py                  事件脱敏、记录、查询及下载
@@ -74,6 +75,8 @@ Docker 挂载一个数据目录，虚拟环境使用相同结构。运行文件�
 | `inbounds` | ID、名称、协议、唯一端口、协议与认证参数 JSON、可空 outbound_id。空值表示未绑定。端口另检查范围及 Web 冲突 |
 | `outbounds` | ID、名称、类型、可空 default_node_id。DIRECT 初始化一条且只读。MANUAL 用作默认，AUTO 用作保底 |
 | `outbound_members` | outbound_id、node_id、position。同一出站内节点和位置分别唯一，按位置升序读取 |
+
+**结构升级**　新目录先创建基础结构。已有版本 1 目录先检查账号和检测设置，再在事务中增加 subscriptions 和 nodes.subscription_id，建立按来源及完整原名区分的唯一索引并置 user_version=2。原节点来源为 NULL，自建同名仍可共存。节点和出站 ID、路由、账号、设置不重建。
 
 **来源与同步**　同名订阅节点更新时保留 ID，跨来源同名节点独立。编辑地址或关键词只修改下次同步的输入。重启直接读取已生效节点和解析环境，不重新下载或过滤。Refresh 只更新元信息及刷新记录。
 

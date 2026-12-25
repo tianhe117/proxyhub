@@ -1,6 +1,6 @@
 # 08 Web 管理接口
 
-本章定义同源接口。第一轮实现第 2、3 节，自建节点和人工检测、DIRECT 和 MANUAL、服务 start 和 stop、GET /core。其余接口按 00 后续批次执行。页面行为见 [02](02-frontend-requirements.md)，变更及选路规则见 [07](07-business-services.md)。示例 ID 和时间仅用于说明。
+本章定义同源接口。A～D 已实现第 2～4 节、DIRECT 和 MANUAL、服务 start 和 stop、GET /core。其余接口按 00 后续批次执行。页面行为见 [02](02-frontend-requirements.md)，变更及选路规则见 [07](07-business-services.md)。示例 ID 和时间仅用于说明。
 
 ## 1. 公共约定
 
@@ -25,7 +25,7 @@
 
 任务返回 id、status、stage、total、completed、items 和 result。status 取 queued、running、success、partial、failed、unknown。终态结果与同步操作共用结构，含 message、affected、errors 和可用的实际状态。部分成功逐项列明，未知只允许重新查询。任务保存在内存中，应用重启后通过业务对象核对结果。
 
-第一轮的 dashboard 额外返回 inbounds、outbounds、nodes 脱敏快照，保证两端展示同一版本。nodes 列表按来源分组，组内数组名为 nodes。GET /session 返回当前 revision。已有对象的编辑、移动、选择及删除需要 If-Match。运行中的 MANUAL 仅改默认时，selection 和 members 都要提交确认。服务停止同样要确认。impact 路径不含 /api，令牌有效期 180 秒，执行时消费。保存只改变成员集合时按差异应用，changed 中 0 表示自建 Provider，其余为 Gateway 出站 ID。手动检测任务 items 中每项以 status 和 health 反馈，单项失败时查看 result.errors。
+dashboard 额外返回 inbounds、outbounds、nodes、subscriptions 脱敏快照，保证两端展示同一版本。nodes 列表按来源分组，组内数组名为 nodes。GET /session 返回当前 revision。已有对象的编辑、移动、选择及删除需要 If-Match。运行中的 MANUAL 仅改默认时，selection 和 members 都要提交确认。服务停止同样要确认。impact 路径不含 /api，令牌有效期 180 秒，执行时消费。保存只改变成员集合时按差异应用，changed 中 0 表示自建 Provider，-N 表示订阅 #N 的 Provider，正数为 Gateway 出站 ID。手动检测任务 items 中每项以 status 和 health 反馈，单项失败时查看 result.errors。
 
 ## 2. A 批 · 账号、设置与日志
 
@@ -98,6 +98,14 @@ options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、
 | POST /nodes/validate、POST /nodes、PUT /nodes/{id} | 输入单映射 yaml。分别校验、新建和替换自建节点，保存时再次校验，返回校验结果或脱敏对象 |
 | DELETE /nodes/{id} | 仅未引用自建节点可删 |
 | POST /checks | 202，scope 取 nodes、source、outbound、all，分别附 node_ids、source_id、outbound_id 或无附加字段。单项用单元素数组 |
+
+订阅读取对象含 id、name、domain、include、exclude、node_count、upload、download、total、expire、expiry_state、refreshed_at、synced_at、refresh_error、sync_error、summary、provider、busy。expiry_state 为 unknown、valid、soon 或 expired。provider 为 inactive、running 或 failed。域名不含端口或路径。列表、详情及任务均不返回 url、raw、environment 或节点凭据。dashboard 的 stats.subscriptions.failed 统计最近同步失败的来源数量，刷新失败另列。
+
+刷新和同步的 202 响应只含 task_id，轮询读取 result。成功含最新元信息、revision 和 changed，页面再读快照。重复任务返回 409 busy，缺内核同步返回 503 no_core。同步失败示例如下。preserved 指本次任务没有提交候选配置。运行回滚情况见 message 和 unrecovered，过期任务不覆盖其他用户操作。
+
+```json
+{"status":"failed","code":"invalid_field","stage":"校验","saved":false,"preserved":true,"message":"校验失败，过滤或校验后没有有效节点"}
+```
 
 检测任务 items 按 node_id 返回排队、检测中或已完成状态和最新结果，逐项更新进度。整组和全部操作不传页面筛选。同步的 skipped_items 使用从 1 开始的原文列表位置、原名和脱敏原因。示例为同步成功并清理空池。
 

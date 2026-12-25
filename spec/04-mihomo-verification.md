@@ -70,7 +70,7 @@ unshare -Urn sh -ec 'ip link set lo up; python3 -u tests/verification/run.py "$1
 
 直接重启解决了热加载遗留 TCP 的问题。仅重启 Provider 无法保护仍引用旧端口的 Gateway。对计划内变更，先停相关 Gateway 会影响 RUN-04 对映射及成员不变时继续运行的要求，也涉及 AUTO 当前选择与重启保底的区别。对意外退出，事后停 Gateway 仍有发现故障前的时间窗口。未证明任意时刻都能阻止错误映射，FAIL-07、RUN-05 仍待解决。
 
-本轮没有使用真实订阅，未验证外网或真实节点协议全集，未实施管理服务。以上证据仅对应所列子场景。
+以上早期内核试验没有使用真实订阅，未验证外网或真实节点协议全集，未实施管理服务。以上证据仅对应所列子场景。
 
 ### 3.5 端口分配与外部占用的区别
 
@@ -80,3 +80,9 @@ unshare -Urn sh -ec 'ip link set lo up; python3 -u tests/verification/run.py "$1
 ### 3.6 UDP 遗留项
 
 在同一工作目录和监听端口依次启动双成员默认 A、双成员默认 B、单成员 A。多轮中出现第二次启动回读 B、TCP 命中 B、UDP 连续三次无响应。一次加测中 Gateway 新 UDP 会话仍失败，同期直测 Provider B 成功。另有轮次三种启动均正常。尚未定位原因，不能据此认定非首项启动的 UDP 已稳定。此现象与 Provider 重启前已建立的 UDP 会话分开记录。
+
+### 3.7 D 批正式程序复测
+
+2026-12-25，Mihomo v1.19.36。按 [README](../README.md#自动回归) 的隔离环境运行 `tests/test_subscriptions.py::test_dns_and_shared_nodes`。同名、同域名、同端口的节点分别按域名策略与节点专用上游查询，两台本地 DNS 都收到请求。Gateway 的 TCP 和 UDP 分别收到 AA 与 BB。只改甲的 DNS 后，原入口从 A 变为 B，甲的旧 TCP 中断，乙的长连接仍为 B。停止甲 Provider 后相应出站阻断，重新应用原解析环境恢复 A。
+
+外网另测两个临时订阅。第一个订阅依靠 nameserver-policy 解析节点域名，未导入 DNS 监听。样本域名在系统与该 Provider 中均返回 A 记录，结果无交集。同样三个节点仅用系统 DNS 时人工 HTTPS 检测 0/3，通过订阅 Provider 时 3/3。第二个来源未携带 DNS，独立运行。不要把系统能解析域名当作解析正确的证据。详见 [D 批记录](records/D.md)，§3.4～3.6 风险保留。
