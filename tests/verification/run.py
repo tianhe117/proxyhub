@@ -299,7 +299,7 @@ def public(name, kind, **opts):
     return dict(listener(name, kind=kind, **opts), listen="0.0.0.0", port=port(True))
 
 
-def direct():
+def direct(include_conflicts=True):
     inbound, clients, routes = [], [], []
     for kind in ("http", "socks", "mixed"):
         for auth in (False, True):
@@ -375,6 +375,8 @@ def direct():
                     pair(route) if both else probe(route),
                     "-" if bad else "XX" if both else "X",
                 )
+    if not include_conflicts:
+        return
     for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
         li = public("busy", "mixed", udp=True)
         with socket.socket(socket.AF_INET, kind) as occupied:

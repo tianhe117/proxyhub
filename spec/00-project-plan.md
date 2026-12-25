@@ -1,6 +1,6 @@
 # 00 ProxyHub 多内核版项目计划
 
-**当前阶段**　[A 批](records/A.md) 基础管理已实现并完成首轮开发自测。下一步 B 批直连与路由。
+**当前阶段**　[A 批](records/A.md) 基础管理已实现并完成首轮开发自测。[B 批](records/B.md) 直连与路由已通过 A～B 联合回归。下一步 C 批自建节点和手动出站。
 
 **遗留项**　Provider 和 Gateway 配置变更按 RUN-04 重启，检测与 AUTO 由 Python 调度。保留旧端口被接管导致误转发和两类 UDP 异常，UDP 要求不变，不追加专项验证。[06 的阻断方案](06-runtime-control.md) 和 [09 的部署步骤](09-deployment.md) 均待正式实现后验证。
 

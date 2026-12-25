@@ -109,3 +109,65 @@ def test_desktop_mobile(browser):
     phone.wait_for_url("**/login")
     p.click("[data-act=reload]")
     p.wait_for_url("**/login")
+
+
+def submit(p):
+    p.click("dialog footer button:last-child")
+    p.wait_for_selector("dialog[open]", state="detached")
+
+
+def test_routes(core, browser):
+    p = browser()
+    signin(p)
+    p.click('nav [href="/inbounds"]')
+    for name in ("Mixed", "HTTP", "SOCKS5", "Shadowsocks", "VMess"):
+        p.click('[data-act=input][data-id=""]')
+        p.fill("dialog [name=name]", name)
+        p.fill("dialog [name=port]", "7890")
+        assert p.is_checked("dialog [name=udp]")
+        p.select_option("[name=type]", name)
+        if name == "VMess":
+            p.click("[data-act=generateUUID]")
+            p.fill("[name=alterId]", "64")
+            p.select_option("[name=network]", "ws")
+            p.fill("[name=wsPath]", "bad path")
+            p.click("dialog .primary")
+            expect(p.locator("#error")).to_contain_text("WS Path")
+            p.select_option("[name=network]", "tcp")
+        else:
+            if name != "Shadowsocks":
+                p.select_option("[name=mode]", "设置认证")
+                p.fill("[name=username]", "u")
+            else:
+                assert p.locator("[name=cipher] option").count() == 5
+            p.fill("[name=password]", secrets.token_hex())
+        submit(p)
+        p.click("td [data-act=input]")
+        assert not p.locator(
+            "dialog [name=password],dialog [name=uuid]"
+        ).count() or not p.input_value("dialog [name=password],dialog [name=uuid]")
+        p.fill("dialog [name=name]", name + " edited")
+        submit(p)
+        expect(p.locator("td").first).to_contain_text("edited")
+        p.click("nav [href='/routes']")
+        p.click("[data-act=bind]")
+        submit(p)
+        expect(p.locator("tbody")).to_contain_text("监听中")
+        p.click("[data-act=unbind]")
+        p.keyboard.press("Escape")
+        expect(p.locator("[data-act=unbind]")).to_be_visible()
+        p.click("[data-act=unbind]")
+        submit(p)
+        expect(p.locator("tbody")).to_contain_text("未绑定")
+        p.click('nav [href="/inbounds"]')
+        p.click("[data-act=removeIn]")
+        submit(p)
+        expect(p.locator(".empty")).to_be_visible()
+    p.goto("/dashboard")
+    p.click("[data-act=service]")
+    p.click("dialog [data-act=close]")
+    p.click("[data-act=service]")
+    submit(p)
+    expect(p.locator(".heroTitle")).to_contain_text("已停止")
+    p.click("[data-act=service]")
+    expect(p.locator(".heroTitle")).to_contain_text("暂无监听")

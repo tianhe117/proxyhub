@@ -36,3 +36,73 @@ def database(root):
             raise RuntimeError("数据库、管理员凭据或检测设置损坏，请检查备份") from None
         path.chmod(0o600)
         yield db, username, encoded, health
+
+
+class Network:
+    """One committed snapshot. Build candidates separately while waiting for cores."""
+
+    def __init__(self, db):
+        import json
+
+        self.ins = {}
+        self.outs = {}
+        self.nodes = {}
+        for table, items, field in (
+            ("nodes", self.nodes, "params"),
+            ("outbounds", self.outs, None),
+            ("inbounds", self.ins, "options"),
+        ):
+            for row in db.execute(f"SELECT * FROM {table} ORDER BY id"):
+                item = dict(row)
+                if field:
+                    item[field] = json.loads(item[field])
+                else:
+                    item["node_ids"] = []
+                items[item["id"]] = item
+        for oid, nid in db.execute(
+            "SELECT outbound_id,node_id FROM outbound_members ORDER BY position"
+        ):
+            self.outs[oid]["node_ids"].append(nid)
+
+    def bindings(self, oid):
+        return [i for i in self.ins.values() if i["outbound_id"] == oid]
+
+    @staticmethod
+    def next_id(db, table):
+        row = db.execute("SELECT seq FROM sqlite_sequence WHERE name=?", (table,)).fetchone()
+        return row[0] + 1 if row else 1
+
+    def commit(self, db, old):
+        import json
+
+        with db:
+            for table, before, after in (
+                ("nodes", old.nodes, self.nodes),
+                ("outbounds", old.outs, self.outs),
+                ("inbounds", old.ins, self.ins),
+            ):
+                for key in before.keys() - after.keys():
+                    if table == "outbounds":
+                        db.execute("DELETE FROM outbound_members WHERE outbound_id=?", (key,))
+                    db.execute(f"DELETE FROM {table} WHERE id=?", (key,))
+                for key, item in after.items():
+                    if before.get(key) == item:
+                        continue
+                    values = dict(item)
+                    members = values.pop("node_ids", None)
+                    for field in ("options", "params"):
+                        if field in values:
+                            values[field] = json.dumps(values[field], allow_nan=False)
+                    columns = ",".join(values)
+                    params = ",".join(":" + k for k in values)
+                    changes = ",".join(f"{k}=excluded.{k}" for k in values if k != "id")
+                    db.execute(
+                        f"INSERT INTO {table} ({columns}) VALUES ({params}) ON CONFLICT(id) DO UPDATE SET {changes}",
+                        values,
+                    )
+                    if members is not None:
+                        db.execute("DELETE FROM outbound_members WHERE outbound_id=?", (key,))
+                        db.executemany(
+                            "INSERT INTO outbound_members VALUES(?,?,?)",
+                            ((key, nid, pos) for pos, nid in enumerate(members)),
+                        )

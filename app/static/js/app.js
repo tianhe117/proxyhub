@@ -1,9 +1,10 @@
+import {network} from "./network.js"
 import {api, page, redirectLogin} from "./api.js"
 import {$, actions, dialog, error, fields, mobile, toast} from "./ui.js"
 import {logs,settings} from "./system.js"
 
 const phonePages = ["dashboard","outbounds","logs","settings"]
-const renderers = {logs,settings}
+const renderers = {logs,settings,dashboard:network,inbounds:network,routes:network,outbounds:network}
 async function render() {
   if (mobile.matches && !phonePages.includes(page)) return location.replace("/outbounds")
   try {

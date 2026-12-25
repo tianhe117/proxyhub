@@ -12,12 +12,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .api import system
+from .api import network, system
 from .auth import Sessions
 from .config import directory
-from .database import database
+from .database import Network, database
 from .logs import Events
 from .models import Problem
+from .runtime.control import Runtime
 
 BASE = Path(__file__).parent
 PAGES = {
@@ -42,6 +43,12 @@ class Hub:
         self.revision = secrets.randbits(44)
         self.core = dict(installed=False, version=None, previous_version=None)
         self.results = {}
+        self.net = Network(db)
+        if any(i["port"] == config.web.port for i in self.net.ins.values()):
+            raise RuntimeError("Web 端口与已保存入站冲突")
+        self.rt = Runtime(self)
+        self.tasks = {}
+        self.confirmations = {}
 
     def check(self, request, version=True):
         if not self.sessions.get(request):
@@ -53,10 +60,13 @@ class Hub:
 def create_app(hub):
     @asynccontextmanager
     async def lifespan(app):
+        await hub.rt.open()
         hub.events.write("system", "管理服务已启动")
         try:
             yield
         finally:
+            await asyncio.gather(*(job for _, job in hub.tasks.values()), return_exceptions=True)
+            await hub.rt.close()
             hub.sessions.tokens.clear()
             hub.events.write("system", "管理服务已退出")
 
@@ -119,6 +129,7 @@ def create_app(hub):
             ),
         )
 
+    app.include_router(network.router, prefix="/api")
     app.include_router(system.router, prefix="/api")
 
     @app.get("/")
