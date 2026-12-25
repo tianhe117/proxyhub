@@ -4,7 +4,7 @@
 
 ## 先用独立目录验试 D 批
 
-在仓库根目录运行下面的命令。只从现有目录复制内核，临时目录使用独立的数据库、账号和运行文件，管理页仅在本机 [18080 端口](http://127.0.0.1:18080/) 开放。端口已占用时换一个空闲值。退出应用前保留终端变量，重复启动同一个验试目录可检查持久化。
+原服务若仍占用 8080，可以保持运行。新版代码不会替换已运行的 Python 进程，旧服务打开新版订阅页时会提示使用新版程序。在仓库根目录运行下面的命令。只从现有目录复制内核，临时目录使用独立的数据库、账号和运行文件，管理页仅在本机 [18080 端口](http://127.0.0.1:18080/) 开放。端口已占用时换一个空闲值。退出应用前保留终端变量，重复启动同一个验试目录可检查持久化。
 
 ```sh
 trial=$(mktemp -d)
@@ -82,4 +82,4 @@ unshare -Urn sh -ec '
 .venv/bin/ruff check app tests/*.py
 ```
 
-自动测试只读上述内核文件，每项使用新临时目录和临时进程。未设置 MIHOMO 或 WEB_TEST 时相应集成用例会跳过。结果与限制见 [A](spec/records/A.md)、[B](spec/records/B.md)、[C](spec/records/C.md)、[D](spec/records/D.md)。只跑 D 批时在上方 pytest 命令末尾追加 `tests/test_subscriptions.py tests/test_web.py::test_subscriptions`。[04 的已知风险](spec/04-mihomo-verification.md#36-udp-遗留项) 仍适用。内部端口不发布，避免其他本机服务占用它们。
+自动测试只读上述内核文件，每项使用新临时目录和临时进程。未设置 MIHOMO 或 WEB_TEST 时相应集成用例会跳过。结果与限制见 [A](spec/records/A.md)、[B](spec/records/B.md)、[C](spec/records/C.md)、[D](spec/records/D.md)。只跑 D 批时在上方 pytest 命令末尾追加 `tests/test_subscriptions.py tests/test_web.py::test_subscriptions tests/test_web.py::test_static_files_before_backend_restart`。[04 的已知风险](spec/04-mihomo-verification.md#36-udp-遗留项) 仍适用。内部端口不发布，避免其他本机服务占用它们。
