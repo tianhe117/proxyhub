@@ -2,6 +2,8 @@
 
 依据 [00 §3](00-project-plan.md)、[01](01-system-requirements.md)、[02 §9](02-frontend-requirements.md) 和 [03 §1](03-testing.md)。本轮仅验证内核能力。管理服务的并发保护、端口分配算法、同步事务、恢复次数及 AUTO 时序留给对应批次。
 
+**第一轮衔接**　下文保留原验证结论。正式实现的 B、C 测试复用了本脚本中的本地客户端、回显端和可识别 SOCKS5 端，通过管理接口配置正式实例。见 [B](records/B.md)、[C](records/C.md)。原端口接管反例、两类 UDP 现象未追加专项验证。
+
 ## 1. 环境与判定
 
 2026-12-25 从官方 [latest](https://github.com/MetaCubeX/mihomo/releases/latest) 选定 [v1.19.36](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36)，Linux x86_64，发布文件 mihomo-linux-amd64-compatible-v1.19.36.gz，压缩包 SHA-256 为 `fd5dffb1d8b3a9428fc63b42dc31c7620165cb46a76e0fe313eb1d41ef4d0f69`。

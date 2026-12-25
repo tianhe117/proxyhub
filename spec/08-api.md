@@ -1,6 +1,6 @@
 # 08 Web 管理接口
 
-本章定义拟实现的同源接口。页面行为见 [02](02-frontend-requirements.md)，变更及选路规则见 [07](07-business-services.md)。示例 ID 和时间仅用于说明。
+本章定义同源接口。第一轮实现第 2、3 节，自建节点和人工检测、DIRECT 和 MANUAL、服务 start 和 stop、GET /core。其余接口按 00 后续批次执行。页面行为见 [02](02-frontend-requirements.md)，变更及选路规则见 [07](07-business-services.md)。示例 ID 和时间仅用于说明。
 
 ## 1. 公共约定
 
@@ -24,6 +24,8 @@
 运行操作的请求示例为 POST /impact，正文为 `{"method":"PUT","path":"/outbounds/2/selection","body":{"node_id":11}}`。返回的 affected.inbounds 列出 #1 和 #2，用户确认后向 PUT /outbounds/2/selection 发送同一 body。
 
 任务返回 id、status、stage、total、completed、items 和 result。status 取 queued、running、success、partial、failed、unknown。终态结果与同步操作共用结构，含 message、affected、errors 和可用的实际状态。部分成功逐项列明，未知只允许重新查询。任务保存在内存中，应用重启后通过业务对象核对结果。
+
+第一轮的 dashboard 额外返回 inbounds、outbounds、nodes 脱敏快照，保证两端展示同一版本。nodes 列表按来源分组，组内数组名为 nodes。GET /session 返回当前 revision。已有对象的编辑、移动、选择及删除需要 If-Match。运行中的 MANUAL 仅改默认时，selection 和 members 都要提交确认。服务停止同样要确认。impact 路径不含 /api，令牌有效期 180 秒，执行时消费。保存只改变成员集合时按差异应用，changed 中 0 表示自建 Provider，其余为 Gateway 出站 ID。手动检测任务 items 中每项以 status 和 health 反馈，单项失败时查看 result.errors。
 
 ## 2. A 批 · 账号、设置与日志
 

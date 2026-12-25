@@ -338,3 +338,27 @@ def test_long_list(peers, browser):
         p.set_viewport_size({"width": width, "height": 844})
         expect(p.locator(".compact-output")).to_have_count(24 if width <= 900 else 0)
         assert p.evaluate("document.body.scrollWidth<=innerWidth")
+
+
+def test_refresh_failure_and_core_guidance(browser):
+    p = browser()
+    signin(p)
+    expect(p.locator(".heroTitle")).to_contain_text("等待安装内核")
+    p.route("**/api/dashboard", lambda route: route.abort())
+    p.click("[data-act=reload]")
+    expect(p.locator("#toast")).to_contain_text("请求失败")
+    expect(p.locator(".heroTitle")).to_contain_text("等待安装内核")
+    p.unroute("**/api/dashboard")
+    with p.expect_response("**/api/dashboard") as response:
+        p.click("[data-act=reload]")
+    assert response.value.ok
+    p.click('a[href="/settings#core"]')
+    expect(p.locator("dl")).to_contain_text("未安装")
+    p.click('.tabs [href="#settings"]')
+    expect(p.locator("dl")).to_contain_text("8080")
+    assert p.locator("#page input").count() == 0
+    p.click('.tabs [href="#health"]')
+    expect(p.locator("#health input")).to_have_count(8)
+    p.click('.tabs [href="#account"]')
+    p.click("#page [data-act=logout]")
+    p.wait_for_url("**/login")
