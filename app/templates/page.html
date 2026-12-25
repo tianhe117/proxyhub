@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+  <title>{{ title }} · ProxyHub</title>
+  <link rel="icon" href="/static/icons/logo.svg">
+  <link rel="stylesheet" href="/static/css/style.css">
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+{% macro brand() %}<a class="brand" href="/"><img src="/static/icons/logo.svg" alt="">ProxyHub</a>{% endmacro %}
+{% macro icon(key) %}<svg aria-hidden="true"><use href="/static/icons/ui.svg#{{key}}"/></svg>{% endmacro %}
+<body data-page="{{page}}">
+{% if page == 'login' %}
+<div class="login"><form class="panel">
+  {{ brand() }}<h1>登录管理台</h1>
+  <label>用户名<input name="username" required autocomplete="username"></label>
+  <label>密码<input name="password" type="password" required autocomplete="current-password"></label>
+  <button class="primary">登录</button><div id="error" role="alert"></div>
+</form></div>
+{% else %}
+<aside>
+  {{ brand() }}
+  <nav aria-label="主导航">
+  {% for key, value in pages.items() %}
+    <a href="/{{key}}" {% if page==key %}class="active" aria-current="page"{% endif %}>{{icon(value[1])}}{{value[0]}}</a>
+  {% endfor %}
+  </nav>
+  <div class="sidefoot"><div class="user">
+    <a href="/settings#account">{{icon('user')}}{{username}}</a>
+    <button class="plain" data-act="logout">{{icon('exit')}}退出</button>
+  </div></div>
+</aside>
+<main>
+  <div class="line top"><h1>{{title}}</h1><button data-act="reload">{{icon('refresh')}}刷新</button></div>
+  <div id="page" data-current="{{page}}">加载中…</div>
+</main>
+{% endif %}
+<dialog aria-labelledby="title"></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
