@@ -49,6 +49,7 @@ class Hub:
         if any(i["port"] == config.web.port for i in self.net.ins.values()):
             raise RuntimeError("Web 端口与已保存入站冲突")
         self.rt = Runtime(self)
+        self.fetching = set()
         self.tasks = {}
         self.confirmations = {}
 

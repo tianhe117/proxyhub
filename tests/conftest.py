@@ -144,3 +144,54 @@ def peers(probes, tmp_path, monkeypatch):
             nodes.append(dict(yaml=yaml.safe_dump(item)))
             stack.callback(peer.shutdown)
         yield nodes
+
+
+@pytest.fixture
+def feed(peers, probes):
+    import secrets
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Event
+
+    import yaml
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            s = self.server
+            s.agents.append(self.headers["User-Agent"])
+            if self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", s.redirect)
+                self.end_headers()
+                return
+            self.send_response(s.code)
+            self.send_header("Subscription-Userinfo", s.info)
+            self.send_header("Content-Length", str(len(s.raw.encode())))
+            self.end_headers()
+            if s.hold:
+                s.waiting.set()
+                s.resume.wait(5)
+                return
+            self.wfile.write(s.raw.encode())
+
+    with ThreadingHTTPServer((probes.HOST, 0), Handler) as s:
+        s.socket = probes.tls.wrap_socket(s.socket, server_side=True)
+        s.token = secrets.token_hex()
+        s.base = f"https://{probes.HOST}:{probes.serve(s)}"
+        s.url = s.base + "/" + s.token
+        s.redirect = "/" + s.token
+        s.agents = []
+        s.code = 200
+        s.hold = False
+        s.waiting, s.resume = Event(), Event()
+        s.info = f"upload=1; download=2; total=4096; expire={int(time.time()) + 86400}"
+        s.nodes = [yaml.safe_load(node["yaml"]) for node in peers]
+        s.raw = yaml.safe_dump(dict(proxies=s.nodes))
+        try:
+            yield s
+        finally:
+            s.resume.set()
+            s.shutdown()

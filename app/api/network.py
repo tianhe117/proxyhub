@@ -9,10 +9,10 @@ from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
 from ..models import Model, Problem
-from ..services import nodes, outbound
+from ..services import nodes, outbound, subscriptions
 from ..services.checks import Check
 from ..services.inbound import inbound
-from ..services.views import ref, snapshot
+from ..services.views import ref, snapshot, subscription_view
 
 router = APIRouter()
 
@@ -147,6 +147,7 @@ async def dashboard(request: Request):
         return snapshot(h)
 
 
+@router.get("/subscriptions")
 @router.get("/inbounds")
 @router.get("/routes")
 @router.get("/outbounds")
@@ -156,6 +157,7 @@ async def listing(request: Request):
     return dict(revision=result["revision"], items=result[kind])
 
 
+@router.get("/subscriptions/{key}")
 @router.get("/inbounds/{key}")
 @router.get("/outbounds/{key}")
 async def detail(request: Request, key: int):
@@ -262,7 +264,17 @@ async def nodes_list(request: Request):
     data = await dashboard(request)
     return dict(
         revision=data["revision"],
-        items=[dict(source_id="self", source_name="自建", nodes=data["nodes"])],
+        items=[
+            dict(
+                source_id=sid,
+                source_name=name,
+                nodes=[n for n in data["nodes"] if n["source_id"] == sid],
+            )
+            for sid, name in [
+                ("self", "自建"),
+                *((s["id"], s["name"]) for s in data["subscriptions"]),
+            ]
+        ],
     )
 
 
@@ -271,14 +283,19 @@ async def node_info(request: Request, key: int):
     return require({n["id"]: n for n in (await dashboard(request))["nodes"]}, key)
 
 
+def editable(net, key):
+    node = require(net.nodes, key)
+    if node.get("subscription_id"):
+        raise Problem("订阅节点只读，请到订阅页同步", 409, "read_only")
+    return node
+
+
 @router.get("/nodes/{key}/yaml")
 async def node_yaml(request: Request, key: int):
     h = request.app.state.hub
     return dict(
         revision=h.revision,
-        yaml=yaml.safe_dump(
-            require(h.net.nodes, key)["params"], allow_unicode=True, sort_keys=False
-        ),
+        yaml=yaml.safe_dump(editable(h.net, key)["params"], allow_unicode=True, sort_keys=False),
     )
 
 
@@ -297,14 +314,14 @@ async def node_save(request: Request, body: NodeInput):
     async with h.lock:
         h.check(request, request.method == "PUT")
         if key is not None:
-            require(h.net.nodes, key)
+            editable(h.net, key)
         await h.rt.validate_node(node)
         if request.url.path.endswith("/validate"):
             h.events.write("validation", "自建节点校验通过")
             return dict(status="success")
         new = deepcopy(h.net)
         key = key or new.next_id(h.db, "nodes")
-        new.nodes[key] = dict(id=key, **node)
+        new.nodes[key] = dict(id=key, subscription_id=None, **node)
         changed = await h.rt.apply(new)
         if changed:
             h.results.pop(key, None)
@@ -324,7 +341,7 @@ async def node_delete(request: Request, key: int, body: Model = Model()):
     async with h.lock:
         h.check(request)
         new = deepcopy(h.net)
-        require(new.nodes, key)
+        editable(new, key)
         protect(
             [o for o in new.outs.values() if key in o["node_ids"]], "outbound", "请先从出站移除成员"
         )
@@ -340,7 +357,111 @@ async def checks(request: Request, body: Check):
     h = request.app.state.hub
     async with h.lock:
         h.check(request, False)
-        if not h.core["installed"] or 0 not in h.rt.live or not h.rt.live[0].alive:
-            raise Problem("自建 Provider 不可用，请检查内核和节点", 503, "no_provider")
+        if not h.core["installed"]:
+            raise Problem("Provider 不可用，请检查内核和节点", 503, "no_provider")
         ids = body.resolve(h.net)
+        if not any(h.rt.valid(k) for k in ids):
+            raise Problem("所选节点的 Provider 不可用", 503, "no_provider")
         return task(h, h.checks.batch, len(ids), [dict(node_id=k, status="queued") for k in ids])
+
+
+class Subscription(Model):
+    name: str = Field(pattern=r"\S")
+    url: str
+    include: str = ""
+    exclude: str = ""
+
+
+class EditSubscription(Model):
+    name: str = Field(default=None, pattern=r"\S")
+    url: str = ""
+    include: str = ""
+    exclude: str = ""
+
+
+@router.post("/subscriptions", status_code=201)
+@router.patch("/subscriptions/{key}")
+@router.delete("/subscriptions/{key}")
+async def subscription(request: Request, body: dict = {}):
+    h = request.app.state.hub
+    async with h.lock:
+        create = request.method == "POST"
+        h.check(request, not create)
+        new = deepcopy(h.net)
+        if create:
+            key = new.next_id(h.db, "subscriptions")
+            item = dict.fromkeys(
+                (
+                    "upload",
+                    "download",
+                    "total",
+                    "expire",
+                    "refreshed_at",
+                    "synced_at",
+                    "sync_error",
+                    "refresh_error",
+                    "raw",
+                    "summary",
+                )
+            )
+            item.update(id=key, environment={})
+            new.subscriptions[key] = item
+        else:
+            try:
+                key = int(request.path_params["key"])
+            except ValueError:
+                raise Problem("订阅编号无效") from None
+            item = require(new.subscriptions, key)
+        removed = {}
+        if request.method == "DELETE":
+            validate(Model, body)
+            removed = new.source_nodes(key)
+            protect(
+                [o for o in new.outs.values() if not removed.keys().isdisjoint(o["node_ids"])],
+                "outbound",
+                "请先从下列出站移除该订阅的全部成员",
+            )
+            for nid in removed:
+                del new.nodes[nid]
+            del new.subscriptions[key]
+        else:
+            fields = validate(Subscription if create else EditSubscription, body).model_dump(
+                exclude_unset=not create
+            )
+            if not create and not fields.get("url"):
+                fields.pop("url", None)
+            item.update(fields)
+            subscriptions.address(item["url"])
+            item["name"] = item["name"].strip()
+        changed = await h.rt.apply(new)
+        for nid in removed:
+            h.results.pop(nid, None)
+        saved = new.subscriptions.get(key)
+        h.events.write(
+            "subscription", f"订阅 #{key} " + ("已保存" if saved else "已删除"), subscription_id=key
+        )
+        return dict(
+            status="success",
+            revision=h.revision,
+            id=key,
+            changed=changed,
+            item=subscription_view(h, saved) if saved else None,
+        )
+
+
+@router.post("/subscriptions/{key}/{action}", status_code=202)
+async def download_subscription(
+    request: Request, key: int, action: Literal["sync", "refresh"], body: Model = Model()
+):
+    h = request.app.state.hub
+    async with h.lock:
+        h.check(request, False)
+        original = require(h.net.subscriptions, key).copy()
+        if key in h.fetching:
+            raise Problem("该订阅正在更新", 409, "busy")
+        if action == "sync" and not h.core["installed"]:
+            raise Problem("同步需先预装 Mihomo 并重启应用", 503, "no_core")
+        h.fetching.add(key)
+        return task(
+            h, lambda data: subscriptions.run(h, key, action == "sync", original, data), 1, []
+        )

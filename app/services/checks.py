@@ -12,7 +12,7 @@ from ..models import Model, Problem
 class Check(Model):
     scope: Literal["all", "source", "nodes", "outbound"]
     node_ids: list[int] | None = None
-    source_id: Literal["self"] | None = None
+    source_id: Literal["self"] | int | None = None
     outbound_id: int | None = None
 
     def resolve(self, net):
@@ -31,8 +31,10 @@ class Check(Model):
             if self.outbound_id not in net.outs:
                 raise Problem("出站不存在", 404, "not_found")
             ids = net.outs[self.outbound_id]["node_ids"]
-        elif self.scope == "source" and self.source_id != "self":
-            raise Problem("来源不存在")
+        elif self.scope == "source":
+            if self.source_id != "self" and self.source_id not in net.subscriptions:
+                raise Problem("来源不存在")
+            ids = list(net.source_nodes(None if self.source_id == "self" else self.source_id))
         if not ids or not set(ids) <= net.nodes.keys():
             raise Problem("节点为空或不存在")
         return ids
@@ -74,7 +76,7 @@ class Checks:
         try:
             item["status"] = "running"
             async with h.lock:
-                inst = h.rt.live.get(0)
+                inst = h.rt.provider_for(key)
                 version = self.version
                 health = h.health
                 port = h.rt.mapping.get(key)
@@ -96,7 +98,7 @@ class Checks:
                 if (
                     key not in h.net.nodes
                     or version != self.version
-                    or inst is not h.rt.live.get(0)
+                    or inst is not h.rt.provider_for(key)
                 ):
                     item.update(status="unknown", message="检测依据已变更")
                     return
@@ -109,9 +111,10 @@ class Checks:
                 item.update(status=state, health=result)
                 h.events.write(
                     "health",
-                    f"自建节点 #{key} " + (reason or f"检测成功 {ms} ms"),
+                    f"节点 #{key} " + (reason or f"检测成功 {ms} ms"),
                     state != "success",
                     node_id=key,
+                    source_id=h.net.nodes[key].get("subscription_id") or "self",
                 )
         finally:
             data["completed"] += 1

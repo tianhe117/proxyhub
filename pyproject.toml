@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "proxyhub"
-version = "0.2.0"
+version = "0.3.0"
 description = "Self-hosted multi-instance Mihomo gateway"
 requires-python = ">=3.12"
 dependencies = [
@@ -22,7 +22,7 @@ proxyhub = "app.main:main"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["schema.sql", "templates/*.html", "static/*/*"]
+app = ["*.sql", "templates/*.html", "static/*/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

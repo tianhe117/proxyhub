@@ -24,7 +24,8 @@ def database(root):
                     db.executescript(Path(__file__).with_name("schema.sql").read_text())
                     db.execute("INSERT INTO admin VALUES(1,?,?)", ("admin", hasher.hash("tianhe")))
                     db.execute("INSERT INTO settings VALUES(1,?)", (Health().model_dump_json(),))
-            if db.execute("PRAGMA user_version").fetchone()[0] != 1:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (1, 2):
                 raise ValueError
             username, encoded = db.execute(
                 "SELECT username,password_hash FROM admin WHERE id=1"
@@ -35,6 +36,9 @@ def database(root):
             matches(encoded, "")
             row = db.execute("SELECT health FROM settings WHERE id=1").fetchone()
             health = Health.model_validate_json(row[0]) if row else Health()
+            if version == 1:
+                with db:
+                    db.executescript(Path(__file__).with_name("subscriptions.sql").read_text())
         except Exception:
             raise RuntimeError("数据库、管理员凭据或检测设置损坏，请检查备份") from None
         (root / "proxyhub.lock").write_text("initialized\n")
@@ -47,10 +51,12 @@ class Network:
 
     def __init__(self, db):
 
+        self.subscriptions = {}
         self.ins = {}
         self.outs = {}
         self.nodes = {}
         for table, items, field in (
+            ("subscriptions", self.subscriptions, "environment"),
             ("nodes", self.nodes, "params"),
             ("outbounds", self.outs, None),
             ("inbounds", self.ins, "options"),
@@ -67,6 +73,9 @@ class Network:
         ):
             self.outs[oid]["node_ids"].append(nid)
 
+    def source_nodes(self, sid):
+        return {k: node for k, node in self.nodes.items() if node.get("subscription_id") == sid}
+
     def bindings(self, oid):
         return [i for i in self.ins.values() if i["outbound_id"] == oid]
 
@@ -77,16 +86,15 @@ class Network:
 
     def commit(self, db, old):
 
+        tables = (
+            ("subscriptions", old.subscriptions, self.subscriptions),
+            ("nodes", old.nodes, self.nodes),
+            ("outbounds", old.outs, self.outs),
+            ("inbounds", old.ins, self.ins),
+        )
         with db:
-            for table, before, after in (
-                ("nodes", old.nodes, self.nodes),
-                ("outbounds", old.outs, self.outs),
-                ("inbounds", old.ins, self.ins),
-            ):
-                for key in before.keys() - after.keys():
-                    if table == "outbounds":
-                        db.execute("DELETE FROM outbound_members WHERE outbound_id=?", (key,))
-                    db.execute(f"DELETE FROM {table} WHERE id=?", (key,))
+            # Update members and defaults before deleting their old nodes.
+            for table, before, after in tables:
                 for key, item in after.items():
                     if json.dumps(before.get(key), sort_keys=True) == json.dumps(
                         item, sort_keys=True
@@ -94,7 +102,7 @@ class Network:
                         continue
                     values = dict(item)
                     members = values.pop("node_ids", None)
-                    for field in ("options", "params"):
+                    for field in ("options", "params", "environment"):
                         if field in values:
                             values[field] = json.dumps(values[field], allow_nan=False)
                     columns = ",".join(values)
@@ -110,3 +118,9 @@ class Network:
                             "INSERT INTO outbound_members VALUES(?,?,?)",
                             ((key, nid, pos) for pos, nid in enumerate(members)),
                         )
+
+            for table, before, after in reversed(tables):
+                for key in before.keys() - after.keys():
+                    if table == "outbounds":
+                        db.execute("DELETE FROM outbound_members WHERE outbound_id=?", (key,))
+                    db.execute(f"DELETE FROM {table} WHERE id=?", (key,))

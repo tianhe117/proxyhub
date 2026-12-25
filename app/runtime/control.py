@@ -9,6 +9,11 @@ from .mihomo import Gateway, Instance, gateway, manual, provider, reclaim, versi
 from .ports import LOOP, Allocator, can_bind, owned
 
 
+# Positive IDs are Gateways. Provider self is 0, subscription N is -N.
+def provider_key(node):
+    return -(node.get("subscription_id") or 0)
+
+
 class Runtime:
     def __init__(self, h):
         self.h = h
@@ -57,8 +62,8 @@ class Runtime:
             await self.stop(inst.key)
             self.errors[inst.key] = inst.name + " 意外退出"
             self.h.events.write("instance", self.errors[inst.key], True)
-            if not inst.key:
-                await self.isolate(False)
+            if inst.key <= 0:
+                await self.isolate(False, {inst.key})
 
     async def monitor(self):
         while True:
@@ -77,17 +82,27 @@ class Runtime:
                 self.errors[key] = str(exc)
 
         if self.mapping:
-            if any(not self.valid(k) for k in self.mapping):
-                await self.isolate(False)
+            unavailable = {
+                provider_key(n) for k, n in self.h.net.nodes.items() if not self.valid(k)
+            }
+            if unavailable:
+                await self.isolate(False, unavailable)
             try:
                 await self.resume()
             except Problem as exc:
-                self.errors[0] = str(exc)
+                self.errors["resume"] = str(exc)
+            else:
+                self.errors.pop("resume", None)
 
     def plans(self, net):
         configs = {}
         if net.nodes and self.h.core["installed"]:
-            configs[0] = provider(net.nodes, self.mapping)
+            groups = {}
+            for nid, node in net.nodes.items():
+                groups.setdefault(provider_key(node), {})[nid] = node
+            for key, nodes in groups.items():
+                env = net.subscriptions[-key]["environment"] if key else {}
+                configs[key] = provider(nodes, self.mapping, env)
         for key, o in net.outs.items():
             inputs = net.bindings(key)
             if self.enabled and inputs and o["type"] == "DIRECT":
@@ -110,7 +125,7 @@ class Runtime:
 
     async def prepare(self, key, config):
         self.precheck(config)
-        inst = (Gateway if key else Instance)(self, key, config)
+        inst = (Gateway if key > 0 else Instance)(self, key, config)
         try:
             await inst.preflight()
             return inst
@@ -124,7 +139,7 @@ class Runtime:
             raise Problem("原实例尚未退出", 409, "busy")
         self.epoch += 1
         try:
-            if inst.key and inst.manual:
+            if inst.key > 0 and inst.manual:
                 target = inst.config["proxy-groups"][0]["default-selected"]
                 await self.verify(int(target[1:]))
             await inst.start()
@@ -153,26 +168,27 @@ class Runtime:
         except (Problem, OSError, TimeoutError) as exc:
             reason = str(exc) if isinstance(exc, Problem) else "实例启动失败"
             self.errors[key] = reason
-            self.h.events.write("instance", f"实例 #{key} {reason}", True)
+            name = f"Gateway #{key}" if key > 0 else f"Provider {-key or 'self'}"
+            self.h.events.write("instance", f"{name} {reason}", True)
 
     async def service(self, enabled, startup=False):
         self.enabled = enabled
         self.epoch += 1
         if enabled and self.h.core["installed"]:
             for key, cfg in self.plans(self.h.net).items():
-                if (key or startup) and key not in self.live:
+                if (key > 0 or startup) and key not in self.live:
                     await self.launch(key, cfg)
         if not enabled:
             for key in list(self.live):
-                if key:
+                if key > 0:
                     await self.stop(key)
-            self.errors = {k: v for k, v in self.errors.items() if not isinstance(k, int) or not k}
+            self.errors = {k: v for k, v in self.errors.items() if not isinstance(k, int) or k <= 0}
         self.h.events.write("system", "服务开关已开启" if enabled else "服务已停止")
         return dict(
             status="partial" if self.errors else "success",
             errors=list(self.errors.values()),
             service_enabled=self.enabled,
-            gateways=sum(bool(k) for k in self.live),
+            gateways=sum(k > 0 for k in self.live),
         )
 
     async def reconcile(self, new):
@@ -197,54 +213,66 @@ class Runtime:
             if h.core["installed"]
             else set()
         )
+        providers = {k for k in changed if k <= 0}
+        committing = False
         pending = {}
         previous = changed & self.live.keys()
         try:
             for k in sorted(changed & after.keys()):
                 pending[k] = await self.prepare(k, after[k])
             try:
-                if 0 in changed and 0 in self.live:
-                    await self.isolate(True)
+                if providers & self.live.keys():
+                    await self.isolate(True, providers)
                 for k in sorted(changed, reverse=True):
                     await self.stop(k)
                 for k, inst in pending.items():
                     await self.start(inst)
-                if 0 in changed:
-                    await self.resume()
+                if providers:
+                    await self.resume(providers)
+                committing = True
                 new.commit(h.db, h.net)
             except Exception as exc:
-                if 0 in changed and self.live.get(0) is pending.get(0) and 0 in self.live:
+                if any(self.live[k] is pending.get(k) for k in providers & self.live.keys()):
                     # If control is unavailable during rollback, close affected gateways.
                     try:
-                        await self.isolate(True)
+                        await self.isolate(True, providers)
                     except Problem:
                         for k, gw in list(self.live.items()):
-                            if k and gw.manual:
+                            if k > 0 and gw.manual and self.depends(gw, providers):
                                 await self.stop(k)
                                 self.errors[k] = gw.name + " 回滚保护性停止"
                                 previous.add(k)
-                for key, inst in pending.items():
+                for key, inst in reversed(pending.items()):
                     if self.live.get(key) is inst:
                         await self.stop(key)
                 for key in sorted(previous):
                     if key not in self.live:
                         await self.launch(key, before[key])
-                if 0 in changed:
+                if providers:
                     with suppress(Problem):
-                        await self.resume()
+                        await self.resume(providers)
                 failed = [
                     k
                     for k in previous
                     if k not in self.live or getattr(self.live[k], "blocked", None)
                 ]
                 failed.extend(
-                    k for k, inst in self.live.items() if k and inst.blocked and k not in failed
+                    k
+                    for k, inst in self.live.items()
+                    if k > 0
+                    and inst.blocked
+                    and k not in failed
+                    and provider_key(h.net.nodes[inst.blocked]) in providers
                 )
                 reason = str(exc) if isinstance(exc, Problem) else "实例应用或保存失败"
                 recovery = f"未恢复实例 {failed}" if failed else "原配置已保留，原运行实例已恢复"
                 h.events.write("instance", reason + "，" + recovery, True)
                 raise Problem(
-                    reason + "，" + recovery, 503, "apply_failed", unrecovered=failed
+                    reason + "，" + recovery,
+                    503,
+                    "apply_failed",
+                    unrecovered=failed,
+                    stage="保存" if committing else "应用",
                 ) from None
             h.net = new
             h.revision += 1
@@ -267,8 +295,12 @@ class Runtime:
         finally:
             self.ports.reserved.discard(port)
 
+    def provider_for(self, nid):
+        node = self.h.net.nodes.get(nid)
+        return self.live.get(provider_key(node)) if node else None
+
     def valid(self, nid):
-        inst = self.live.get(0)
+        inst = self.provider_for(nid)
         return bool(
             inst
             and inst.alive
@@ -276,18 +308,28 @@ class Runtime:
         )
 
     async def verify(self, nid):
-        inst = self.live.get(0)
+        inst = self.provider_for(nid)
         if inst:
             inst.sockets = await asyncio.to_thread(owned, inst.proc.pid) if inst.alive else set()
         if not self.valid(nid):
             raise Problem(f"节点 #{nid} 的 Provider 入口不可用", 503, "no_provider")
 
-    async def isolate(self, planned):
+    def depends(self, inst, sources):
+        return any(
+            provider_key(self.h.net.nodes[nid]) in sources
+            for nid in self.h.net.outs[inst.key]["node_ids"]
+        )
+
+    async def isolate(self, planned, sources):
         for key, inst in list(self.live.items()):
-            if not key or not inst.manual or inst.blocked is not None:
+            if key <= 0 or not inst.manual or inst.blocked is not None:
+                continue
+            if not self.depends(inst, sources):
                 continue
             try:
                 target = await inst.read_pick()
+                if target and provider_key(self.h.net.nodes[target]) not in sources:
+                    continue
                 if not planned and self.valid(target):
                     continue
                 inst.blocked = target
@@ -302,9 +344,14 @@ class Runtime:
                 self.h.events.write("instance", inst.name + " 临时阻断")
                 self.epoch += 1
 
-    async def resume(self):
+    async def resume(self, sources=None):
         for key, inst in self.live.items():
-            if key and inst.blocked is not None and self.valid(inst.blocked):
+            if key > 0 and inst.blocked is not None and self.valid(inst.blocked):
+                if (
+                    sources is not None
+                    and provider_key(self.h.net.nodes[inst.blocked]) not in sources
+                ):
+                    continue
                 await inst.select(inst.blocked, cleanup=False)
                 inst.blocked = None
                 self.h.events.write("instance", inst.name + " 已解除阻断")

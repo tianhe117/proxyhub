@@ -164,7 +164,7 @@ async function choose(path, body) {
   const action = scope.affected.running ? "切换" : "设为默认"
   confirmAction(
     "切换默认节点",
-    label(scope.affected.target) + "。" + scope.message,
+    label(scope.affected.target) + " · " + node(scope.affected.target.id).source_name + "。" + scope.message,
     async () => {
       const result = await api(path, "PUT", body, scope.confirmation)
       if (result.status !== "success") return result.message || result.errors.map((e) => e.message).join("、")
@@ -190,10 +190,7 @@ actions.output = (id) => {
     `${o ? hint("成员变化将重启运行中的 Gateway。关联入站 · " + names(o)) : field("name", "名称") + pick("type", "类型", ["MANUAL"])}
     <div id="pool"></div><h3>添加成员</h3>
     <div class="filters"><input type="search" id="match" placeholder="搜索节点名称"><select id="origin" aria-label="筛选来源">${options(
-      [
-        ["", "全部来源"],
-        ["self", "自建"],
-      ],
+      [["", "全部来源"], ["self", "自建"], ...data.subscriptions.map((s) => [s.id, label(s)])],
     )}</select></div>
     <div id="available"></div>`,
     "保存",
@@ -224,7 +221,8 @@ function available() {
   $("#available").innerHTML =
     data.nodes
       .filter(
-        (n) => !pool.includes(n.id) && (!src || n.source_id === src) && n.name.toLowerCase().includes(q),
+        (n) =>
+          !pool.includes(n.id) && (!src || String(n.source_id) === src) && n.name.toLowerCase().includes(q),
       )
       .map(
         (n) =>

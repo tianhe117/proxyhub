@@ -90,9 +90,15 @@ def parse(text):
         json.dumps(obj, allow_nan=False).encode()
         if not isinstance(obj, dict):
             raise ValueError
-        independent(obj)
     except (ValueError, TypeError, yaml.YAMLError, RecursionError, OverflowError):
         raise Problem("请输入单个 YAML 映射，检查缩进、重复键及参数类型") from None
+    return validate(obj)
+
+
+def validate(obj):
+    if not isinstance(obj, dict):
+        raise Problem("节点必须是单个映射")
+    independent(obj)
     name, proto, server = (obj.get(k) for k in ("name", "type", "server"))
     if not all(isinstance(v, str) and v.strip() for v in (name, proto, server)):
         raise Problem("请填写 name、type 和 server")

@@ -40,14 +40,14 @@ export function nodes() {
   $("#page").innerHTML =
     `<section class="panel">${title("全部节点", data.nodes.length, btn("foldAll", "全部折叠") + btn("testAll", "检测全部", "", "", "activity") + add("custom", "自建节点"))}
     <div class="filters"><input id="query" placeholder="搜索节点名称或 ID" type="search">
-    <select aria-label="来源" id="src">${options([
-      ["", "全部来源"],
-      ["self", "自建"],
-    ])}</select>
+    <select aria-label="来源" id="src">${options([["", "全部来源"], ...sources()])}</select>
     <select aria-label="协议" id="proto">${options([["", "全部协议"], ...new Set(data.nodes.map((n) => n.protocol.toUpperCase()))])}</select>
     <select aria-label="健康状态" id="healthFilter">${options([["", "全部状态"], ...Object.entries(resultName)])}</select>
     </div><div id="nodeList"></div></section>`
-  $(".filters").oninput = () => draw()
+  $(".filters").oninput = () => {
+    temporary.clear()
+    draw()
+  }
   document.querySelectorAll(".filters>*").forEach((el, index) => {
     el.value = previous[index]
     if (el.selectedIndex === -1) el.selectedIndex = 0
@@ -55,58 +55,70 @@ export function nodes() {
   })
   draw()
 }
-function draw(temp) {
-  const all = data.nodes
+const temporary = new Map()
+const sources = () => [["self", "自建"], ...data.subscriptions.map((s) => [s.id, label(s)])]
+function draw() {
   const q = $("#query").value.trim().toLowerCase().replace(/^#/, "")
   const type = $("#proto").value,
     state = $("#healthFilter").value
   const filter = q || type || state || $("#src").value
-  const rows = all.filter(
-    (n) =>
-      (n.name.toLowerCase().includes(q) || String(n.id) === q) &&
-      (!type || n.protocol.toUpperCase() === type) &&
-      (!state || n.health.state === state),
-  )
-  const open = temp ?? (!!filter || localStorage.getItem("source.self") !== "closed")
-  const count = filter ? rows.length + " / " + all.length : all.length
-  const progress = all.filter((n) => pending(n.id)).length
-  const summary = progress
-    ? progress + " 个检测中"
-    : all.filter((n) => n.health.state === "success").length + " 个健康"
-  const body = rows.length
-    ? table(
-        ["节点名称", "协议", "检测结果", "最近检测", "操作"],
-        rows.map((n) => [
-          esc(n.name) + subtext("#" + n.id),
-          esc(n.protocol.toUpperCase()),
-          health(n) + (!n.ready ? subtext("入口异常") : ""),
-          date(n.health.time),
-          `<div class="actions">${btn("detail", "详情", n.id, "link")}${btn("probe", "检测", n.id, "link")}${btn("custom", "编辑", n.id, "link")}${btn("removeNode", "删除", n.id, "plain bad")}</div>`,
-        ]),
-      )
-    : subtext("暂无自建节点")
-  $("#nodeList").innerHTML =
-    !rows.length && filter
-      ? empty("无匹配结果")
-      : `<section class="node-group"><div class="line">
-    <button type="button" class="plain group-toggle" data-act="fold" aria-expanded="${open}">自建 <em>${count}</em></button>
-    <div class="actions">${all.length ? subtext(summary) + btn("testGroup", "检测整组", "self", "link") : ""}</div></div>
-    ${open ? body : ""}</section>`
+  const groups = []
+  for (const [id, name] of sources()) {
+    if ($("#src").value && $("#src").value !== String(id)) continue
+    const all = data.nodes.filter((n) => n.source_id === id)
+    const rows = all.filter(
+      (n) =>
+        (n.name.toLowerCase().includes(q) || String(n.id) === q) &&
+        (!type || n.protocol.toUpperCase() === type) &&
+        (!state || n.health.state === state),
+    )
+    if (!rows.length && filter) continue
+    const open = filter
+      ? (temporary.get(String(id)) ?? true)
+      : localStorage.getItem("source." + id) !== "closed"
+    const count = filter ? rows.length + " / " + all.length : all.length
+    const progress = all.filter((n) => pending(n.id)).length
+    const summary = progress
+      ? progress + " 个检测中"
+      : all.filter((n) => n.health.state === "success").length + " 个健康"
+    const body = rows.length
+      ? table(
+          ["节点名称", "协议", "检测结果", "最近检测", "操作"],
+          rows.map((n) => [
+            esc(n.name) + subtext("#" + n.id),
+            esc(n.protocol.toUpperCase()),
+            health(n) + (!n.ready ? subtext("入口异常") : ""),
+            date(n.health.time),
+            `<div class="actions">${btn("detail", "详情", n.id, "link")}${btn("probe", "检测", n.id, "link")}${id === "self" ? btn("custom", "编辑", n.id, "link") + btn("removeNode", "删除", n.id, "plain bad") : ""}</div>`,
+          ]),
+        )
+      : subtext(id === "self" ? "暂无自建节点，请添加节点" : "暂无节点，请同步订阅")
+    groups.push(`<section class="node-group"><div class="line">
+    <button type="button" class="plain group-toggle" data-act="fold" data-id="${id}" aria-expanded="${open}">${esc(name)} <em>${count}</em></button>
+    <div class="actions">${all.length ? subtext(summary) + btn("testGroup", "检测整组", id, "link") : ""}</div></div>
+    ${open ? body : ""}</section>`)
+  }
+  $("#nodeList").innerHTML = groups.join("") || empty("无匹配结果")
   const button = $('[data-act="foldAll"]')
-  button.disabled = !rows.length && !!filter
-  button.textContent = open ? "全部折叠" : "全部展开"
+  button.disabled = !groups.length
+  button.textContent = $('.group-toggle[aria-expanded="true"]') ? "全部折叠" : "全部展开"
 }
-actions.fold = actions.foldAll = () => {
-  const open = $(".group-toggle").getAttribute("aria-expanded") !== "true"
-  localStorage.setItem("source.self", open ? "open" : "closed")
-  draw(open)
+actions.fold = actions.foldAll = (id, button) => {
+  const open = id ? button.getAttribute("aria-expanded") !== "true" : button.textContent === "全部展开"
+  const filtered = Array.from(document.querySelectorAll(".filters>*")).some((el) => el.value)
+  for (const b of document.querySelectorAll(".group-toggle")) {
+    if (id && String(id) !== b.dataset.id) continue
+    if (filtered) temporary.set(b.dataset.id, open)
+    else localStorage.setItem("source." + b.dataset.id, open ? "open" : "closed")
+  }
+  draw()
 }
 actions.detail = (id) => {
   const n = node(id),
     r = n.health
   modal(
     label(n),
-    `<dl><dt>来源</dt><dd>${esc(n.source_name)}</dd><dt>协议</dt><dd>${esc(n.protocol)}</dd>
+    `<dl><dt>来源</dt><dd>${esc(n.source_name)}${n.source_id === "self" ? "" : " #" + n.source_id + " · 订阅节点只读"}</dd><dt>协议</dt><dd>${esc(n.protocol)}</dd>
     <dt>远程地址</dt><dd>${esc(n.server)}:${esc(n.port_range || n.port)}</dd>
     <dt>健康状态</dt><dd>${health(n)} ${esc(r.reason)}</dd><dt>最近检测</dt><dd>${date(r.time)} ${r.source ? "人工" : ""}</dd>
     <dt>关联出站</dt><dd>${esc(n.outbounds.map(label).join("、") || "无")}</dd></dl>`,
@@ -150,7 +162,7 @@ actions.removeNode = (id) =>
     },
   )
 actions.testAll = () => probe({ scope: "all" })
-actions.testGroup = () => probe({ scope: "source", source_id: "self" })
+actions.testGroup = (source_id) => probe({ scope: "source", source_id })
 actions.probe = (id) => probe({ scope: "nodes", node_ids: [id] })
 export async function probe(body) {
   const { task_id } = await api("/checks", "POST", body)

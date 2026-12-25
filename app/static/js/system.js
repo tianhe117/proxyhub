@@ -23,6 +23,7 @@ import {
 const kinds = {
   system: "系统",
   instance: "实例",
+  subscription: "订阅",
   health: "检测",
   validation: "校验",
   switch: "切换",

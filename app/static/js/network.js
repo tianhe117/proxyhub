@@ -1,3 +1,4 @@
+import { subscriptions } from "./subscriptions.js"
 import { nodes, health } from "./nodes.js"
 import { outbounds } from "./outbounds.js"
 import { api, label, useRevision, page } from "./api.js"
@@ -57,11 +58,11 @@ export async function network(auto = false) {
   if (auto && JSON.stringify(data) === JSON.stringify(next)) return
   data = useRevision(next)
   const y = scrollY
-  ;({ dashboard, routes, inbounds, outbounds, nodes })[page]()
+  ;({ dashboard, routes, inbounds, outbounds, nodes, subscriptions })[page]()
   window.scrollTo(0, y)
 }
 
-if (["dashboard", "inbounds", "routes", "outbounds", "nodes"].includes(page)) {
+if (["dashboard", "inbounds", "routes", "outbounds", "nodes", "subscriptions"].includes(page)) {
   setInterval(() => {
     if (!document.hidden && !dialog.open) network(true).catch(error)
   }, 5000)

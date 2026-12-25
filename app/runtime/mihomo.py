@@ -92,6 +92,12 @@ def reclaim(root):
         path.unlink()
 
 
+class InvalidProxy(Problem):
+    def __init__(self, index):
+        super().__init__("Mihomo 节点协议或参数无效", 422, "invalid_config")
+        self.index = index
+
+
 async def command(binary, *args):
     try:
         p = await asyncio.create_subprocess_exec(
@@ -108,6 +114,9 @@ async def command(binary, *args):
             p.kill()
             await p.wait()
     if p.returncode:
+        match = re.search(rb'level=error msg="proxy (\d+):', output)
+        if match:
+            raise InvalidProxy(int(match[1]))
         raise Problem("Mihomo 配置校验失败，请核对协议及参数", 422, "invalid_config")
     return output
 
@@ -128,18 +137,36 @@ def write_config(folder, config):
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder / "config.yaml"
     with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as tmp:
-        yaml.safe_dump(config, tmp, sort_keys=False, allow_unicode=True)
-    os.replace(tmp.name, path)
+        try:
+            yaml.safe_dump(config, tmp, sort_keys=False, allow_unicode=True)
+            tmp.flush()
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
     return ["-d", str(folder), "-f", str(path)]
+
+
+async def check_config(rt, config):
+    with tempfile.TemporaryDirectory(dir=rt.root / "runtime") as tmp:
+        args = await asyncio.to_thread(write_config, Path(tmp), config)
+        await command(rt.binary, "-t", *args)
+
+
+async def preflight(rt, env, items):
+    proxies = [{**node["params"], "name": f"n{i}"} for i, (_, node) in enumerate(items)]
+    await check_config(rt, dict(env, proxies=proxies))
 
 
 class Instance:
     def __init__(self, runtime, key, config):
         self.rt = runtime
         self.key = key
-        self.name = f"Gateway #{key}" if key else "Provider self"
+        source = str(-key) if key else "self"
+        self.name = f"Gateway #{key}" if key > 0 else "Provider " + source
         self.folder = (
-            runtime.root / "runtime" / ("gateways/" + str(key) if key else "providers/self")
+            runtime.root
+            / "runtime"
+            / ("gateways/" + str(key) if key > 0 else "providers/" + source)
         )
         self.port = runtime.ports.take()
         self.secret = secrets.token_urlsafe(32)
@@ -166,9 +193,7 @@ class Instance:
         return self.proc is not None and self.proc.returncode is None
 
     async def preflight(self):
-        with tempfile.TemporaryDirectory(dir=self.rt.root / "runtime") as tmp:
-            args = await asyncio.to_thread(write_config, Path(tmp), self.config)
-            await command(self.rt.binary, "-t", *args)
+        await check_config(self.rt, self.config)
 
     async def request(self, path, method="GET", **kwargs):
         try:
@@ -196,13 +221,17 @@ class Instance:
 
     async def start(self):
         args = await asyncio.to_thread(write_config, self.folder, self.config)
-        self.proc = await asyncio.create_subprocess_exec(
-            self.rt.binary,
-            *args,
-            cwd=self.folder,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
+        try:
+            self.proc = await asyncio.create_subprocess_exec(
+                self.rt.binary,
+                *args,
+                cwd=self.folder,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        except OSError:
+            (self.folder / "config.yaml").unlink(missing_ok=True)
+            raise Problem(self.name + " 无法启动", 503, "launch_failed") from None
         marker = self.folder / "process.json"
         marker.write_text(json.dumps(identity(self.proc.pid)))
         marker.chmod(0o600)
@@ -234,8 +263,9 @@ class Instance:
         self.rt.ports.references.pop(self, None)
 
 
-def provider(nodes, mapping):
+def provider(nodes, mapping, environment=None):
     return dict(
+        **(environment or {}),
         listeners=[
             dict(
                 name=f"node{k}", type="socks", listen=LOOP, port=mapping[k], udp=True, proxy=f"n{k}"

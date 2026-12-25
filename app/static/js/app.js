@@ -8,6 +8,7 @@ const renderers = {
   logs,
   settings,
   nodes: network,
+  subscriptions: network,
   dashboard: network,
   inbounds: network,
   routes: network,
@@ -16,8 +17,7 @@ const renderers = {
 async function render() {
   if (mobile.matches && !phonePages.includes(page)) return location.replace("/outbounds")
   try {
-    if (renderers[page]) await renderers[page]()
-    else $("#page").textContent = "订阅管理尚未开放。可在节点页添加自建节点。"
+    await renderers[page]()
   } catch (err) {
     if (!$("#page").childElementCount) $("#page").textContent = "加载失败，请刷新重试"
     error(err)

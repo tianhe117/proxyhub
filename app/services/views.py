@@ -1,8 +1,53 @@
+import json
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
 from ..runtime.ports import ANY
 
 
 def ref(item):
     return dict(id=item["id"], name=item["name"])
+
+
+def subscription_view(h, item):
+    sid = item["id"]
+    count = len(h.net.source_nodes(sid))
+    inst = h.rt.live.get(-sid)
+    expiry = item["expire"]
+    state = "unknown"
+    if expiry:
+        seconds = (datetime.fromisoformat(expiry) - datetime.now(UTC)).total_seconds()
+        state = "expired" if seconds <= 0 else "soon" if seconds <= 5 * 86400 else "valid"
+    public = {
+        k: item[k]
+        for k in (
+            "id",
+            "name",
+            "include",
+            "exclude",
+            "upload",
+            "download",
+            "total",
+            "expire",
+            "refreshed_at",
+            "synced_at",
+            "refresh_error",
+            "sync_error",
+        )
+    }
+    return dict(
+        **public,
+        domain=urlsplit(item["url"]).hostname,
+        node_count=count,
+        expiry_state=state,
+        summary=json.loads(item["summary"]) if item["summary"] else None,
+        provider="inactive"
+        if not count
+        else "running"
+        if inst and inst.alive and -sid not in h.rt.errors
+        else "failed",
+        busy=sid in h.fetching,
+    )
 
 
 def node_views(h):
@@ -11,8 +56,10 @@ def node_views(h):
         params = item["params"]
         nodes[key] = dict(
             **ref(item),
-            source_id="self",
-            source_name="自建",
+            source_id=item.get("subscription_id") or "self",
+            source_name=h.net.subscriptions[item["subscription_id"]]["name"]
+            if item.get("subscription_id")
+            else "自建",
             protocol=item["protocol"],
             server=params["server"],
             port=params.get("port"),
@@ -101,7 +148,11 @@ def snapshot(h):
             current_node_id=current["id"] if current else None,
         )
         if current:
-            result.update(name=current["name"], source_id="self", source_name="自建")
+            result.update(
+                name=current["name"],
+                source_id=current["source_id"],
+                source_name=current["source_name"],
+            )
         routes.append(
             dict(
                 inbound=item,
@@ -133,7 +184,8 @@ def snapshot(h):
         service_state=state,
         core=h.core,
         providers=dict(
-            running=int(bool(rt.live.get(0) and rt.live[0].alive)), total=int(bool(nodes))
+            running=sum(k <= 0 and i.alive for k, i in rt.live.items()),
+            total=len({n["source_id"] for n in nodes.values()}),
         ),
         gateways=dict(running=running, total=sum(bool(o["inbounds"]) for o in outputs.values())),
         stats=dict(
@@ -143,8 +195,12 @@ def snapshot(h):
                 total=len(nodes),
                 healthy=sum(n["health"]["state"] == "success" for n in nodes.values()),
             ),
-            subscriptions=dict(total=0, failed=0),
+            subscriptions=dict(
+                total=len(net.subscriptions),
+                failed=sum(bool(s["sync_error"]) for s in net.subscriptions.values()),
+            ),
         ),
+        subscriptions=[subscription_view(h, s) for s in net.subscriptions.values()],
         routes=routes,
         nodes=list(nodes.values()),
         errors=list(rt.errors.values()),

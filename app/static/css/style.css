@@ -1316,3 +1316,19 @@ dialog header h2 {
     width: 100%;
   }
 }
+.subscriptions progress {
+  width: 100%;
+  accent-color: #439773;
+}
+.subscriptions td:nth-child(3) {
+  width: 21%;
+}
+.subscriptions td:first-child {
+  width: 21%;
+}
+@media (max-width: 1050px) {
+  .subscriptions td .actions {
+    flex-wrap: wrap;
+    max-width: 96px;
+  }
+}
