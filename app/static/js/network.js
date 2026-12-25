@@ -55,6 +55,16 @@ export async function network(auto = false) {
   const order = ++seq
   const next = await api("/dashboard")
   if (order !== seq || dialog.open || (auto && getSelection().toString())) return
+  // An already-running 0.2 service can serve the updated static files before restart.
+  if (!Array.isArray(next.subscriptions)) {
+    if (page === "subscriptions") {
+      $("#page").innerHTML = hint(
+        "当前管理进程尚未支持订阅。请使用新版程序启动独立目录，或备份数据并重启管理服务。",
+      )
+      return
+    }
+    next.subscriptions = []
+  }
   if (auto && JSON.stringify(data) === JSON.stringify(next)) return
   data = useRevision(next)
   const y = scrollY

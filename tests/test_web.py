@@ -453,3 +453,23 @@ def test_subscriptions(feed, browser):
     p.click('[data-act=deleteSub][data-id="1"]')
     submit(p)
     expect(p.locator("tbody tr")).to_have_count(1)
+
+
+def test_static_files_before_backend_restart(browser):
+    p = browser()
+    signin(p)
+
+    def previous_dashboard(route):
+        response = route.fetch()
+        data = response.json()
+        data.pop("subscriptions", None)
+        route.fulfill(response=response, json=data)
+
+    p.route("**/api/dashboard", previous_dashboard)
+    p.goto("/subscriptions")
+    expect(p.locator("#page")).to_contain_text("当前管理进程尚未支持订阅")
+    p.goto("/nodes")
+    expect(p.locator(".node-group")).to_contain_text("自建")
+    p.goto("/outbounds")
+    p.click('[data-act=output][data-id=""]')
+    expect(p.locator("#origin option")).to_have_count(2)
