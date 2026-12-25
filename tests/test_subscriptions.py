@@ -34,7 +34,7 @@ def update(c, key=1, op="sync", ok=True):
 
 def pool(c, ids, default=None):
     key = save(c, "/outbounds", dict(name="M", node_ids=ids, default_node_id=default))["id"]
-    iid = save(c, "/inbounds", dict(name="I", port=7790 + key))["id"]
+    iid = save(c, "/inbounds", dict(name="I", port=7790 + key, options={"udp": True}))["id"]
     save(c, f"/routes/{iid}", dict(outbound_id=key), "PUT")
     return dict(port=7790 + key)
 

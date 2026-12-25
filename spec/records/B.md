@@ -17,3 +17,11 @@
 复测命令按 README 的隔离环境，顺序为 tests/test_web.py tests/test_direct.py tests/test_system.py。改绑、共享和空池续见 C。Restart All、完整异常恢复及断开全部连接留 E/F。
 
 复测版本 `e5ac156`。test_change_udp_conflict 已验证运行中的 Mixed 新启 UDP 时若 UDP 被占用，预检拒绝且原 PID 不变。test_cli 用正式命令重启并经 7890 访问隔离网络内的 HTTP 目标，两次均收到预期响应，退出后 8080 与 7890 可重绑。均通过。另在无内核时由仪表盘进入内核管理，提示未安装并指引预装。汇总见 [C](C.md)。
+
+## 2026-12-25 · D 批后入站默认值复测
+
+按用户反馈修订 IN-01 和 W06。Mixed、SOCKS5、Shadowsocks 新建时默认关闭 UDP，同协议编辑沿用保存值。早期记录中的默认值仅适用于当时版本。Provider 内部入口不变。
+
+- T03　`test_udp_defaults` 验证省略字段时关闭、开启后改名仍保留。另在隔离网络逐个绑定 DIRECT，按进程核对三种协议的实际监听。默认均仅 TCP，启用后均为 TCP 和 UDP，再关闭后均仅 TCP。
+- W06　`test_routes` 验证新建默认不勾选、编辑回显和 HTTP、VMess 无此开关。已更新 02 的两张表单截图。
+- A～D 联合回归 47 项通过，0 跳过，141.89 秒。涉及 UDP 的转发和冲突用例显式开启 UDP。Ruff 检查与格式检查通过。

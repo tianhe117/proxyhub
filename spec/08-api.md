@@ -70,7 +70,7 @@ dashboard 额外返回 inbounds、outbounds、nodes、subscriptions 脱敏快照
 | GET /routes | 每个入站一行，含未绑定、空池和停服。与仪表盘共用结构 |
 | PUT /routes/{id} | id 为入站 ID，body 为 outbound_id，null 表示解绑。返回该行及新旧出站影响 |
 
-options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、set、keep，set 需 username、password。socks5、mixed 和 shadowsocks 支持 udp，默认 true。shadowsocks 需 cipher、password，算法限定 [02 §9.4](02-frontend-requirements.md) 五项。vmess 需 uuid、非负整数 alter_id、network（tcp 或 ws），仅 ws 传以 / 开头且无空白的 ws_path。相同协议编辑时 SS 密码或 VMess UUID 留空保留，新建或更换协议时必须提供。
+options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、set、keep，set 需 username、password。socks5、mixed 和 shadowsocks 支持布尔字段 `options.udp`。新建或切换协议时省略该字段默认为 `false`，显式传 `true` 才开启。同协议 PATCH 省略该字段时保留原值。shadowsocks 需 cipher、password，算法限定 [02 §9.4](02-frontend-requirements.md) 五项。vmess 需 uuid、非负整数 alter_id、network（tcp 或 ws），仅 ws 传以 / 开头且无空白的 ws_path。相同协议编辑时 SS 密码或 VMess UUID 留空保留，新建或更换协议时必须提供。
 
 服务状态区分 running、stopped、no_core、idle、partial。路由的监听与实际出口分开表达。出口状态取 unbound、empty、stopped、direct、selected、blocked、failed、unknown。只在确认时高亮当前节点。示例为 AUTO 已离开保底的路由行。
 

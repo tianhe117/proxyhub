@@ -16,7 +16,7 @@ def validate_options(proto, value, old):
     options = {}
     data = value.copy()
     if proto in ("mixed", "socks5", "shadowsocks"):
-        options["udp"] = data.pop("udp", old.get("udp", True))
+        options["udp"] = data.pop("udp", old.get("udp", False))
         if type(options["udp"]) is not bool:
             raise Problem("UDP 开关无效")
     if proto in ("http", "socks5", "mixed"):

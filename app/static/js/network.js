@@ -271,7 +271,7 @@ function listenerFields(type, current) {
       ${field("wsPath", "WS Path", config.ws_path ?? "/")}`
   }
   const udp = supportsUdp(type)
-    ? `<label class="inline"><input type="checkbox" name="udp" ${config.udp === false ? "" : "checked"}>启用 UDP</label>`
+    ? `<label class="inline"><input type="checkbox" name="udp" ${config.udp ? "checked" : ""}>启用 UDP</label>`
     : ""
   if (type === "Shadowsocks") {
     return pick("cipher", "加密方式", ciphers, config.cipher) + passwordField(keep) + udp

@@ -398,17 +398,17 @@ dialog .body > * + * { margin-top: 16px; }
 
 依次填写名称、协议、端口。默认 Mixed，切换协议后只显示并校验当前协议字段。端口框标明 IN-01 的范围，冲突时区分 Web 服务和其他入站。表单不提供监听 IP、出站选择或 YAML 输入。
 
-新增后提示前往路由页绑定。编辑时保留绑定，提示修改对连接的影响。密码可显示或隐藏。编辑相同协议时，已有 Shadowsocks 密码或 VMess UUID 不回显，留空保留原值。
+新增后提示前往路由页绑定。编辑已有入站时，UDP 复选框按该入站保存的值回显。编辑时保留绑定，提示修改对连接的影响。密码可显示或隐藏。编辑相同协议时，已有 Shadowsocks 密码或 VMess UUID 不回显，留空保留原值。
 
 ### 9.3 Mixed、HTTP、SOCKS5 表单
 
-认证方式默认「无认证」，选择「设置认证」后依次显示用户名、密码。已有认证时提供「保留原认证」。Mixed 和 SOCKS5 末尾显示「启用 UDP」，新建默认勾选。
+认证方式默认「无认证」，选择「设置认证」后依次显示用户名、密码。已有认证时提供「保留原认证」。Mixed 和 SOCKS5 末尾显示「启用 UDP」，新建时默认不勾选。
 
 ![Mixed 设置认证后的表单](assets/frontend/desktop/inbound-mixed.png)
 
 ### 9.4 Shadowsocks 表单
 
-依次显示加密方式、密码、启用 UDP。加密方式默认 `aes-256-gcm`，另可选 `aes-128-gcm`、`aes-192-gcm`、`chacha20-ietf-poly1305`、`xchacha20-ietf-poly1305`。新建默认启用 UDP。
+依次显示加密方式、密码、启用 UDP。加密方式默认 `aes-256-gcm`，另可选 `aes-128-gcm`、`aes-192-gcm`、`chacha20-ietf-poly1305`、`xchacha20-ietf-poly1305`。新建时默认不勾选「启用 UDP」。
 
 ![Shadowsocks 表单](assets/frontend/desktop/inbound-shadowsocks.png)
 

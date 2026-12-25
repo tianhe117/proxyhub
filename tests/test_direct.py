@@ -1,4 +1,5 @@
 import contextlib
+import secrets
 import socket
 
 from conftest import save, wait_task
@@ -10,7 +11,8 @@ def test_config(client):
     c = client
     for port in (1, 9999):
         item = save(c, "/inbounds", dict(name="a", port=port))["item"]
-        assert not item["listening"] and item["protocol"] == "mixed" and item["options"]["udp"]
+        assert not item["listening"] and item["protocol"] == "mixed"
+        assert item["options"]["udp"] is False
     for port in [0, 10000]:
         save(c, "/inbounds", dict(name="a", port=port), status=422)
     for port, code in [(8080, "web_port"), (1, "duplicate_port")]:
@@ -20,6 +22,18 @@ def test_config(client):
     assert c.get("/api/dashboard").json()["service_state"] == "no_core"
     save(c, "/routes/1", dict(outbound_id=None), "PUT")
     save(c, "/inbounds/1", method="DELETE")
+
+
+def test_udp_defaults(client):
+    for port, protocol in enumerate(("mixed", "socks5", "shadowsocks"), 7890):
+        opts = {"password": secrets.token_hex()} if protocol == "shadowsocks" else {}
+        body = dict(name=protocol, protocol=protocol, port=port, options=opts)
+        item = save(client, "/inbounds", body)["item"]
+        assert item["options"]["udp"] is False
+        path = f"/inbounds/{item['id']}"
+        save(client, path, {"options": {"udp": True}}, "PATCH")
+        renamed = save(client, path, {"name": "edited"}, "PATCH")["item"]
+        assert renamed["options"]["udp"] is True
 
 
 def test_ports(core):
@@ -61,6 +75,8 @@ def test_protocols(probes, client, monkeypatch):
             opts = dict(cipher=li["cipher"], password=li["password"])
         elif li.get("users"):
             opts = dict(auth="set", **li["users"][0])
+        if proto in ("mixed", "socks5", "shadowsocks"):
+            opts["udp"] = li["udp"]
         item = save(
             c, "/inbounds", dict(name=li["name"], protocol=proto, port=li["port"], options=opts)
         )["item"]
@@ -111,7 +127,7 @@ def test_protocols(probes, client, monkeypatch):
 
 def test_service(core, client):
     c = client
-    key = save(c, "/inbounds", dict(name="M", port=7890))["id"]
+    key = save(c, "/inbounds", dict(name="M", port=7890, options={"udp": True}))["id"]
     save(c, f"/routes/{key}", dict(outbound_id=1), "PUT")
     stop = wait_task(c, save(c, "/service/stop", {}, confirm=True))
     assert stop["status"] == "success" and available("0.0.0.0", 7890)
@@ -127,7 +143,7 @@ def test_service(core, client):
 
 def test_change_udp_conflict(core, client):
     c = client
-    save(c, "/inbounds", dict(name="M", port=7891, options={"udp": False}))
+    save(c, "/inbounds", dict(name="M", port=7891))
     save(c, "/routes/1", dict(outbound_id=1), "PUT")
     pid = c.app.state.hub.rt.live[1].proc.pid
     with socket.socket(type=socket.SOCK_DGRAM) as udp:

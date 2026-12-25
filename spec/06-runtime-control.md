@@ -24,7 +24,7 @@ Gateway 不含远程凭据、订阅 DNS 或自动测速规则。Provider 按节�
 
 ### 用户监听
 
-所有用户监听固定 0.0.0.0，名称由入站 ID 生成。端口和认证由 [08](08-api.md) 校验后转换。每项都检查 TCP，仅启用 UDP 的监听另查 UDP 套接字。
+所有用户监听固定 0.0.0.0，名称由入站 ID 生成。端口和认证由 [08](08-api.md) 校验后转换。每项都检查 TCP。新建 Mixed、SOCKS5 和 Shadowsocks 默认只监听 TCP，手动开启 UDP 后才检查对应的 UDP 套接字。Provider 的内部 SOCKS5 入口仍开启 UDP。
 
 | 入站 | Mihomo listener | 参数 |
 |---|---|---|

@@ -124,8 +124,15 @@ def test_routes(core, browser):
         p.click('[data-act=input][data-id=""]')
         p.fill("dialog [name=name]", name)
         p.fill("dialog [name=port]", "7890")
-        assert p.is_checked("dialog [name=udp]")
+        udp = p.locator("dialog [name=udp]")
+        expect(udp).not_to_be_checked()
         p.select_option("[name=type]", name)
+        if name in ("Mixed", "SOCKS5", "Shadowsocks"):
+            expect(udp).not_to_be_checked()
+            if name != "Mixed":
+                udp.check()
+        else:
+            expect(udp).to_have_count(0)
         if name == "VMess":
             p.click("[data-act=generateUUID]")
             p.fill("[name=alterId]", "64")
@@ -143,6 +150,8 @@ def test_routes(core, browser):
             p.fill("[name=password]", secrets.token_hex())
         submit(p)
         p.click("td [data-act=input]")
+        if name in ("Mixed", "SOCKS5", "Shadowsocks"):
+            expect(udp).to_be_checked(checked=name != "Mixed")
         assert not p.locator(
             "dialog [name=password],dialog [name=uuid]"
         ).count() or not p.input_value("dialog [name=password],dialog [name=uuid]")

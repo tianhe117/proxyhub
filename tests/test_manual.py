@@ -15,7 +15,7 @@ def setup_network(c, peers):
     for name in ["M", "Control"]:
         save(c, "/outbounds", dict(name=name, node_ids=[1, 2]))
     for i, oid in enumerate((2, 2, 3), start=1):
-        save(c, "/inbounds", dict(name=f"entry{i}", port=7890 + i))
+        save(c, "/inbounds", dict(name=f"entry{i}", port=7890 + i, options={"udp": True}))
         save(c, f"/routes/{i}", dict(outbound_id=oid), "PUT")
 
 
