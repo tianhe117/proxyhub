@@ -1,4 +1,4 @@
-import { subscriptions } from "./subscriptions.js"
+import { subscriptionOverview, subscriptions } from "./subscriptions.js"
 import { nodes, health } from "./nodes.js"
 import { outbounds } from "./outbounds.js"
 import { api, label, useRevision, page } from "./api.js"
@@ -43,6 +43,7 @@ document.addEventListener("pointerdown", (event) => {
 })
 export let data
 let seq = 0
+let renderedMinute
 const names = { mixed: "Mixed", http: "HTTP", socks5: "SOCKS5", shadowsocks: "Shadowsocks", vmess: "VMess" }
 const states = {
   unbound: "未绑定",
@@ -81,7 +82,10 @@ export async function network(auto = false) {
     }
     next.subscriptions = []
   }
-  if (auto && JSON.stringify(data) === JSON.stringify(next)) return
+  const minute = Math.floor(Date.now() / 60000)
+  const updateTime = page === "dashboard" && renderedMinute !== minute
+  if (auto && !updateTime && JSON.stringify(data) === JSON.stringify(next)) return
+  renderedMinute = minute
   data = useRevision(next)
   const y = scrollY
   ;({ dashboard, routes, inbounds, outbounds, nodes, subscriptions })[page]()
@@ -116,8 +120,14 @@ function dashboard() {
     <div class="actions">${btn("service", d.service_enabled ? "停止服务" : "启动服务", d.service_enabled ? "stop" : "start")}${d.core.managed && d.core.installed ? btn("service", "Restart All", "restart-all") : ""}${d.auto_interval ? btn("disconnect", "断开全部连接") : ""}</div></section>
     ${!d.core.installed ? hint('请先安装 Mihomo。<a href="/settings#core">前往内核管理 →</a>') : ""}
     ${d.errors.map((e) => hint(esc(e))).join("")}
-    ${mobile.matches ? "" : `<div class="stats">${stats.map(([k, name, desc]) => `<a href="/${k}" class="panel stat"><span>${name}</span><strong>${s[k].total}</strong><small>${desc}</small></a>`).join("")}</div>`}
-    <section class="panel">${title("路由概览", d.routes.length, mobile.matches ? "" : '<a href="/routes">管理路由 →</a>')}${overview()}</section>`
+    <div class="stats">${stats.map(([key, name, desc]) => {
+      const content = `<span>${name}</span><strong>${s[key].total}</strong><small>${desc}</small>`
+      return mobile.matches
+        ? `<div class="panel stat">${content}</div>`
+        : `<a href="/${key}" class="panel stat">${content}</a>`
+    }).join("")}</div>
+    ${subscriptionOverview(d.subscriptions)}
+    <section class="panel overview">${title("路由概览", d.routes.length)}${overview()}</section>`
 }
 export async function impact(method, path, body = {}) {
   const result = await api("/impact", "POST", { method, path, body })
@@ -153,7 +163,10 @@ actions.service = async (action) => {
   }
 }
 function bound(o) {
-  return o ? `<a href="/outbounds#outbound-${o.id}">${esc(o.name)}</a>` + subtext(o.type) : "未绑定"
+  if (!o) return "未绑定"
+  if (mobile.matches && o.type === "DIRECT") return "DIRECT"
+  const cls = mobile.matches ? "compact-route" : ""
+  return `<a class="${cls}" href="/outbounds#outbound-${o.id}">${esc(o.name)}</a>` + subtext(o.type)
 }
 function actual(row) {
   if (row.exit.state === "selected")
@@ -163,29 +176,22 @@ function actual(row) {
 function overview() {
   if (!data.routes.length)
     return empty(mobile.matches ? "暂无入站" : '暂无入站，<a href="/inbounds">前往创建入站</a>')
-  if (mobile.matches)
-    return data.routes
-      .map((r) => {
-        const o = r.outbound
-        const n = data.nodes.find((n) => n.id === r.exit.current_node_id)
-        const exit = o && o.type !== "DIRECT" ? " → " + esc(n?.name || states[r.exit.state]) : ""
-        const content = `<strong>${esc(r.inbound.name)}</strong>${listen(r)}
-      <span>${o ? esc(o.name) : "未绑定"}${exit}</span><span>${health(n)}</span>`
-        return o && o.type !== "DIRECT"
-          ? `<a href="/outbounds#outbound-${o.id}" class="compact-route">${content}</a>`
-          : `<div class="compact-route">${content}</div>`
-      })
-      .join("")
+  const phone = mobile.matches
+  const heads = phone ? ["入站"] : ["入站", "监听地址", "监听状态"]
   return table(
-    ["入站", "监听地址", "监听状态", "绑定出站", "实际出口", "节点检测"],
-    data.routes.map((r) => [
-      describe(r.inbound),
-      addr(r.inbound),
-      listen(r),
-      bound(r.outbound),
-      actual(r),
-      health(data.nodes.find((n) => n.id === r.exit.current_node_id)),
-    ]),
+    [...heads, "绑定出站", "实际出口", "节点检测"],
+    data.routes.map((r) => {
+      const i = r.inbound
+      const entry = phone
+        ? [`<div class="route-entry"><span>${esc(i.name)}</span>${listen(r)}</div>${subtext(addr(i))}`]
+        : [describe(i), addr(i), listen(r)]
+      return [
+        ...entry,
+        bound(r.outbound),
+        actual(r),
+        health(data.nodes.find((n) => n.id === r.exit.current_node_id)),
+      ]
+    }),
   )
 }
 function routes() {

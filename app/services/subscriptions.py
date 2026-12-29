@@ -232,6 +232,49 @@ def merge(h, new, sid, env, items, skipped):
     )
 
 
+async def refresh_all(h, pending, data):
+    items = data["items"]
+    skipped = len(items)
+    data.update(stage="刷新", completed=skipped)
+    queue = iter(pending.items())
+
+    async def worker():
+        for sid, original in queue:
+            if h.net.subscriptions.get(sid) != original:
+                h.fetching.discard(sid)
+                result = dict(status="failed", message="订阅已变化，请刷新后重试")
+            else:
+                # Each source has its own stage. The parent tracks batch progress.
+                result = await run(h, sid, False, original, {})
+            item = dict(subscription_id=sid, status=result["status"])
+            if "message" in result:
+                item["message"] = result["message"]
+            items.append(item)
+            data["completed"] = len(items)
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for _ in range(min(3, len(pending))):
+                group.create_task(worker())
+    finally:
+        # Only release unstarted reservations. Finished sources may be busy again.
+        for sid, _ in queue:
+            h.fetching.discard(sid)
+
+    failed = sum(item["status"] == "failed" for item in items)
+    succeeded = len(items) - failed - skipped
+    status = (
+        "success" if not (failed or skipped) else "failed" if failed == len(items) else "partial"
+    )
+    return dict(
+        status=status,
+        succeeded=succeeded,
+        failed=failed,
+        skipped=skipped,
+        message=f"刷新完成，成功 {succeeded} 个，失败 {failed} 个，跳过 {skipped} 个",
+    )
+
+
 async def run(h, sid, sync, original, data):
     op = "同步" if sync else "刷新"
     prefix = f"订阅 #{sid} {op}"

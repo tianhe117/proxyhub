@@ -580,6 +580,30 @@ async def subscription(request: Request, body: dict = {}):
         )
 
 
+@router.post("/subscriptions/refresh-all", status_code=202)
+async def refresh_all(request: Request, body: Model = Model()):
+    h = request.app.state.hub
+    async with h.lock:
+        h.check(request, False)
+        if any(d["kind"] == "refresh-all" and not job.done() for d, job in h.tasks.values()):
+            raise Problem("正在刷新全部订阅", 409, "busy")
+        pending = {}
+        items = []
+        for sid, source in h.net.subscriptions.items():
+            if sid in h.fetching:
+                items.append(dict(subscription_id=sid, status="skipped", message="订阅正在更新"))
+            else:
+                pending[sid] = source.copy()
+        h.fetching.update(pending)
+        return task(
+            h,
+            lambda data: subscriptions.refresh_all(h, pending, data),
+            len(h.net.subscriptions),
+            items,
+            kind="refresh-all",
+        )
+
+
 @router.post("/subscriptions/{key}/{action}", status_code=202)
 async def download_subscription(
     request: Request, key: int, action: Literal["sync", "refresh"], body: Model = Model()

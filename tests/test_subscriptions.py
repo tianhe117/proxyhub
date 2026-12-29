@@ -442,3 +442,93 @@ def test_two_downloads_and_deleted_source(feed, client, monkeypatch):
     h = c.app.state.hub
     assert list(h.net.subscriptions) == [2] and list(h.rt.live) == [-2]
     assert set(h.net.source_nodes(2)) == {1, 2}
+
+
+def test_refresh_all(client, monkeypatch):
+    import asyncio
+    from threading import Event
+
+    c = client
+    h = c.app.state.hub
+    path = SUB + "/refresh-all"
+
+    def start():
+        return save(c, path, status=202)
+
+    assert wait_task(c, start())["status"] == "success"
+    for i in range(1, 7):
+        save(c, SUB, dict(name=f"S{i}", url=f"https://example.org/{i}"))
+
+    started, resume = Event(), Event()
+    calls = []
+    failures = set()
+
+    async def fetch(url, sync, version):
+        assert not sync
+        sid = int(url.rsplit("/", 1)[1])
+        calls.append(sid)
+        if len(calls) == 3:
+            started.set()
+        async with asyncio.timeout(5):
+            while not resume.is_set():
+                await asyncio.sleep(0.01)
+        if sid in failures:
+            raise Problem("订阅请求超时")
+        return subscriptions.metadata("upload=1; download=2; total=10"), None
+
+    monkeypatch.setattr(subscriptions, "fetch", fetch)
+    h.fetching.add(6)
+    job = start()
+    assert started.wait(3)
+    try:
+        assert save(c, path, status=409)["code"] == "busy"
+        save(c, ONE + "/refresh", status=409)
+        progress = c.get("/api/tasks/" + job["task_id"]).json()
+        assert progress["completed"] == 1 and progress["total"] == 6
+        assert len(calls) == 3
+        save(c, ONE, dict(name="edited"), "PATCH")
+        save(c, SUB + "/5", method="DELETE")
+        failures.add(2)
+    finally:
+        resume.set()
+    result = wait_task(c, job)
+    assert result["status"] == "partial"
+    assert (result["succeeded"], result["failed"], result["skipped"]) == (2, 3, 1)
+    assert h.fetching == {6} and set(calls) == {1, 2, 3, 4}
+    assert h.net.subscriptions[1]["refreshed_at"] is None
+    assert not h.net.subscriptions[1]["refresh_error"]
+    task = c.get("/api/tasks/" + job["task_id"])
+    assert len(task.json()["items"]) == 6 and "example.org" not in task.text
+    h.fetching.clear()
+    failures.clear()
+    assert wait_task(c, start())["succeeded"] == 5
+    before = h.net.subscriptions[1].copy()
+    failures.update(h.net.subscriptions)
+    assert wait_task(c, start())["status"] == "failed"
+    after = h.net.subscriptions[1]
+    assert after["refresh_error"] and not after["sync_error"]
+    assert after == before | {"refresh_error": after["refresh_error"]}
+    assert not h.fetching and not h.net.nodes
+    h.fetching.update(h.net.subscriptions)
+    assert wait_task(c, start())["skipped"] == 5
+    h.fetching.clear()
+
+
+def test_refresh_all_preserves_connections(feed, client, probes):
+    c = client
+    h = c.app.state.hub
+    add(c, feed)
+    update(c)
+    front = pool(c, [1])
+    feed.info = "upload=1; download=2; total=100"
+    feed.raw = "not a node list"
+    live = h.rt.live.copy()
+    with probes.tunnel(front) as stream:
+        assert probes.ping(stream) == "A"
+        assert wait_task(c, save(c, SUB + "/refresh-all", status=202))["succeeded"] == 1
+        assert h.net.subscriptions[1]["total"] == 100
+        assert h.rt.live == live and probes.ping(stream) == "A"
+    c.headers["If-Match"] = c.get("/api/session").headers["etag"]
+    wait_task(c, save(c, "/service/stop", {}, confirm=True))
+    assert wait_task(c, save(c, SUB + "/refresh-all", status=202))["succeeded"] == 1
+    assert not h.rt.enabled and h.rt.live == {-1: live[-1]}

@@ -1096,36 +1096,16 @@ td .group-toggle {
   .hero + .panel {
     margin-top: 10px;
   }
-  .compact-route {
-    width: 100%;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 2px 8px;
-    text-align: left;
-    padding: 7px 2px;
-    border: 0;
-    border-radius: 0;
-    border-top: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .compact-route > :nth-child(odd),
   .output-head strong,
   .output-head small {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .compact-route > :nth-child(even) {
-    justify-self: end;
-  }
-  .compact-route strong,
   .output-head strong {
     font-size: 14px;
     color: var(--ink);
   }
-  .compact-route .tag,
   .compact-output .tag {
     padding: 1px 6px;
   }
@@ -1347,5 +1327,164 @@ dialog header h2 {
   .subscriptions td .actions {
     flex-wrap: wrap;
     max-width: 96px;
+  }
+}
+
+.sub-overview {
+  margin-bottom: 20px;
+}
+.sub-overview table {
+  table-layout: fixed;
+}
+.sub-overview th:nth-child(2) {
+  width: 33%;
+}
+.source-name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.source-name:focus {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sub-overview progress {
+  display: block;
+  max-width: 250px;
+  height: 6px;
+  margin: 6px 0 0;
+}
+.sub-overview progress.warn {
+  --fill: #c37a21;
+}
+.sub-overview progress.bad {
+  --fill: #cd5445;
+}
+.sub-overview progress::-webkit-progress-value {
+  background: var(--fill, #26946e);
+}
+.sub-overview progress::-moz-progress-bar {
+  background: var(--fill, #26946e);
+}
+.sub-overview button.bad:first-child {
+  margin: 0;
+  gap: 2px;
+  color: #b4443a;
+  font-size: inherit;
+  padding: 0;
+  min-height: 24px;
+}
+@media (max-width: 900px) {
+  .stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 10px 0;
+  }
+  #page .stat {
+    align-items: center;
+    justify-content: center;
+    gap: 0 5px;
+    padding: 8px 0;
+    font-size: 12px;
+  }
+  .stat strong {
+    font-size: 18px;
+  }
+  .stat small {
+    width: 100%;
+    text-align: center;
+    font-size: 10px;
+  }
+  .sub-overview {
+    margin-bottom: 10px;
+  }
+  .overview h2 {
+    font-size: 15px;
+  }
+  .overview button.primary {
+    min-height: 30px;
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  .overview table {
+    display: table;
+    table-layout: fixed;
+  }
+  .overview thead {
+    display: table-header-group;
+  }
+  .overview tbody {
+    display: table-row-group;
+  }
+  .overview tr {
+    display: table-row;
+    position: relative;
+  }
+  .overview th,
+  .overview td {
+    display: table-cell;
+    font-size: 11px;
+    font-weight: 400;
+    padding: 8px 3px;
+    height: auto;
+  }
+  .overview td::before {
+    display: none;
+  }
+  .overview tr + tr td {
+    border-top: 1px solid #edf1ef;
+  }
+  .overview td small {
+    display: block;
+    font-size: 10px;
+  }
+  .overview .tag {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+  .overview .tag::before {
+    margin-right: 3px;
+    height: 5px;
+    width: 5px;
+  }
+  .overview th:first-child {
+    width: 31%;
+  }
+  .overview th:nth-child(3) {
+    width: 28%;
+  }
+  .sub-overview th:first-child {
+    width: 23%;
+  }
+  .sub-overview th:nth-child(2) {
+    width: 29%;
+  }
+  .route-entry {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .route-entry .tag {
+    font-size: 9px;
+    padding: 1px 3px;
+  }
+  .route-entry .tag::before {
+    display: none;
+  }
+  .route-entry span:first-child,
+  .overview td a,
+  .overview:not(.sub-overview) td small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .overview td a {
+    display: block;
+  }
+  .compact-route::after {
+    content: "";
+    position: absolute;
+    inset: 0;
   }
 }

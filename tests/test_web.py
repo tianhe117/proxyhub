@@ -728,3 +728,116 @@ def test_exit_program(browser, width):
     expect(p.locator('a[href="/login"]')).to_be_visible()
     expect(button).to_have_count(0)
     assert len(requests) == 1
+
+
+def test_dashboard_subscriptions(browser, monkeypatch):
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import Problem
+    from app.services import subscriptions
+
+    calls = []
+
+    async def fetch(url, sync, version):
+        calls.append(url)
+        await asyncio.sleep(0.4)
+        if url.endswith("/2") and calls.count(url) == 1:
+            raise Problem("订阅请求超时")
+        info = dict(upload=1, download=79, total=100, expire=None)
+        if url.endswith("/1"):
+            info["expire"] = (datetime.now(UTC) + timedelta(hours=52)).isoformat()
+        return info, None
+
+    monkeypatch.setattr(subscriptions, "fetch", fetch)
+    p = browser()
+    signin(p)
+    expect(p.locator(".stats .stat")).to_have_count(4)
+    expect(p.locator(".sub-overview")).to_have_count(0)
+    p.goto("/subscriptions")
+    for i in (1, 2):
+        p.click('[data-act=subscription][data-id=""]')
+        p.fill("[name=name]", f"订阅{i}" * 10)
+        p.fill("[name=url]", f"https://example.org/{i}")
+        submit(p)
+        expect(p.locator(".subscriptions tbody tr")).to_have_count(i)
+    p.goto("/dashboard")
+    expect(p.locator(".sub-overview tbody tr")).to_have_count(2)
+    p.click("[data-act=reload]")
+    assert not calls
+    phone = browser(390)
+    signin(phone)
+    for page in (p, phone):
+        expect(page.locator(".stats .stat")).to_have_count(4)
+        expect(page.locator(".sub-overview th")).to_have_count(4)
+        assert "管理路由" not in page.inner_text("#page")
+        assert "管理订阅" not in page.inner_text("#page")
+    phone.tap("[data-act=refreshAll]")
+    expect(phone.locator(".sub-overview button.primary")).to_be_disabled()
+    expect(phone.locator("#toast")).to_contain_text("成功 1 个，失败 1 个")
+    first = phone.locator(".sub-overview tbody tr").first
+    expect(first).to_contain_text("20 / 100 B")
+    expect(first).to_contain_text("还有 2 天")
+    expect(first.locator("progress.warn")).to_have_attribute("value", "20")
+    phone.tap("[data-act=refreshSub]")
+    expect(phone.locator(".sub-overview progress")).to_have_count(2)
+    expect(phone.locator(".sub-overview tbody tr").last).to_contain_text("到期未知")
+    assert len(calls) == 3
+    p.reload()
+    expect(p.locator(".sub-overview progress")).to_have_count(2)
+    for width in [900, 681, 680, 390, 360, 320]:
+        phone.set_viewport_size({"width": width, "height": 844})
+        assert phone.evaluate("document.body.scrollWidth <= innerWidth")
+        assert phone.locator(".sub-overview .table").evaluate(
+            "el => el.scrollWidth <= el.clientWidth"
+        )
+
+
+def test_dashboard_quota_boundaries(browser):
+    from datetime import UTC, datetime, timedelta
+
+    p = browser(390)
+    signin(p)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    p.clock.set_fixed_time(now)
+
+    def snapshot(route):
+        response = route.fetch()
+        data = response.json()
+        cases = [
+            (20, 100, 120),
+            (10, 100, 24),
+            (9, 100, 1),
+            (-1, 100, 0),
+            (0, 0, 0.5),
+            (None, 100, 121),
+        ]
+        data["subscriptions"] = [
+            dict(
+                id=i,
+                name=f"来源{i}",
+                upload=0,
+                download=total - left if left is not None else None,
+                total=total,
+                expire=(now + timedelta(hours=hours)).isoformat(),
+                refreshed_at=now.isoformat(),
+            )
+            for i, (left, total, hours) in enumerate(cases)
+        ]
+        route.fulfill(response=response, json=data)
+
+    p.route("**/api/dashboard", snapshot)
+    p.reload()
+    rows = p.locator(".sub-overview tbody tr")
+    expect(rows).to_have_count(6)
+    for i, label in enumerate(
+        ["还有 5 天", "还有 1 天", "还有 1 小时", "已过期", "即将到期", "还有 5 天"]
+    ):
+        expect(rows.nth(i).locator(".tag")).to_have_text(label)
+    expect(rows.nth(0).locator(".tag.warn")).to_have_count(1)
+    expect(rows.nth(5).locator(".tag.ok")).to_have_count(1)
+    for i, tone in enumerate(["warn", "warn", "bad", "bad"]):
+        expect(rows.nth(i).locator("progress." + tone)).to_have_count(1)
+    expect(rows.nth(3).locator("progress")).to_have_attribute("value", "0")
+    expect(rows.nth(4).locator("progress")).to_have_count(0)
+    expect(rows.nth(5)).to_contain_text("未知")

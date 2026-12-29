@@ -8,6 +8,7 @@ import {
   date,
   del,
   dialog,
+  error,
   esc,
   field,
   hint,
@@ -36,6 +37,84 @@ function bytes(value) {
   }
   return +value.toFixed(2) + " " + ["B", "KB", "MB", "GB", "TB", "PB"][i]
 }
+function remaining({ upload, download, total }) {
+  const left = [upload, download, total].some((n) => n == null)
+    ? null
+    : Math.max(0, total - upload - download)
+  const amount = bytes(left)
+  const limit = bytes(total)
+  const [value, unit] = amount.split(" ")
+  const display = unit && limit.endsWith(" " + unit) ? value : amount
+  const text = `<strong>${display}</strong> / ${limit}`
+  if (left == null || !total) return text
+  const ratio = left / total
+  const tone = ratio < 0.1 ? "bad" : ratio <= 0.2 ? "warn" : "ok"
+  return text + `<progress aria-label="剩余流量" class="${tone}" value="${left}" max="${total}"></progress>`
+}
+
+function countdown(expire) {
+  if (!expire) return tag("到期未知")
+  const hours = (Date.parse(expire) - Date.now()) / 3600000
+  let label
+  if (hours <= 0) label = tag("已过期", "bad")
+  else if (hours < 1) label = tag("即将到期", "bad")
+  else if (hours < 24) label = tag(`还有 ${Math.floor(hours)} 小时`, "bad")
+  else label = tag(`还有 ${Math.floor(hours / 24)} 天`, hours <= 120 ? "warn" : "ok")
+  return label + subtext(date(expire).slice(0, 5) + " 到期")
+}
+
+let batch = null
+export function subscriptionOverview(list) {
+  if (!list.length) return ""
+  const action = batch
+    ? `<button class="primary" disabled>${batch}</button>`
+    : btn("refreshAll", "刷新全部", "", "primary", "refresh")
+  const rows = list.map((s) => {
+    const last = s.refreshed_at ? date(s.refreshed_at).replace(" ", "<wbr> ") : "未刷新"
+    let result = last
+    if (s.busy) result = tag("更新中") + subtext(last)
+    else if (s.refresh_error) {
+      result = btn("refreshSub", '刷新失败 <span aria-label="重试">↻</span>', s.id, "link bad") + subtext(last)
+    }
+    return [
+      `<b class="source-name" tabindex="0" title="${esc(s.name)}">${esc(s.name)}</b>`,
+      remaining(s),
+      countdown(s.expire),
+      result,
+    ]
+  })
+  return `<section class="panel overview sub-overview">
+    ${title("订阅概览", list.length, action)}
+    ${table(["订阅名称", "剩余流量", "距离到期", "最近刷新"], rows)}</section>`
+}
+
+actions.refreshAll = async (_, button) => {
+  if (batch) return
+  batch = "刷新中…"
+  button.disabled = true
+  button.textContent = batch
+  try {
+    const job = await api("/subscriptions/refresh-all", "POST")
+    let completed = -1
+    const result = await waitTask(job.task_id, (task) => {
+      if (task.result || completed === task.completed) return
+      completed = task.completed
+      batch = `刷新中 ${completed}/${task.total}`
+      network().catch(error)
+    })
+    toast(result.message)
+  } finally {
+    batch = null
+    const current = $(".sub-overview button.primary")
+    if (current) {
+      current.disabled = false
+      current.dataset.act = "refreshAll"
+      current.textContent = "刷新全部"
+    }
+    await network()
+  }
+}
+
 function usage({ upload, download, total }) {
   const used = upload == null || download == null ? null : upload + download
   const bar =
