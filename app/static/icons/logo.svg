@@ -1,6 +1,13 @@
-<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
-  <rect width="48" height="48" rx="14" fill="#245c48"/>
-  <path d="M14 34V18a6 6 0 0 1 6-6h8a8 8 0 0 1 0 16h-7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="14" cy="34" r="4" fill="#d6e9a4"/>
-  <circle cx="22" cy="28" r="4" fill="#d6e9a4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>ProxyHub</title>
+  <defs>
+    <linearGradient id="green" gradientUnits="userSpaceOnUse" x2="435" y2="512">
+      <stop stop-color="#0b805c"/>
+      <stop offset="1" stop-color="#00392e"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#green)"/>
+  <path d="M146 388V186a82 82 0 0 1 82-82h54a100 100 0 0 1 0 200h-36"
+        fill="none" stroke="#fff" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="246" cy="304" r="16" fill="url(#green)"/>
 </svg>
