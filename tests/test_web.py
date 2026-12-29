@@ -853,6 +853,41 @@ def test_dashboard_subscriptions(browser, monkeypatch):
         )
 
 
+def test_mobile_dashboard_long_exit(browser):
+    p = browser(390)
+    signin(p)
+
+    def snapshot(route):
+        response = route.fetch()
+        data = response.json()
+        data["routes"] = [
+            dict(
+                inbound=dict(id=i, name="入口", port=7890 + i, protocol="mixed"),
+                listening=True,
+                outbound=dict(id=1, name="出口", type="AUTO"),
+                exit=dict(state="selected", name=name, source_name="来源", current_node_id=i),
+            )
+            for i, name in enumerate(["东京 01", "东京-日本-高速线路-" * 8], 1)
+        ]
+        route.fulfill(response=response, json=data)
+
+    p.route("**/api/dashboard", snapshot)
+    p.reload()
+    cells = p.locator(".overview:not(.sub-overview) tbody td:nth-child(3)")
+    expect(cells).to_have_count(2)
+    expect(cells.last.locator("small")).to_have_text("来源 · #2")
+    assert cells.last.evaluate("el => el.scrollWidth > el.clientWidth")
+    assert cells.first.evaluate("el => el.clientHeight") == cells.last.evaluate(
+        "el => el.clientHeight"
+    )
+    expect(cells.last).to_have_css("overflow", "hidden")
+    expect(cells.last).to_have_css("text-overflow", "clip")
+    p.set_viewport_size({"width": 901, "height": 960})
+    expect(p.locator(".overview tbody tr").last.locator("td:nth-child(5)")).to_have_css(
+        "white-space", "normal"
+    )
+
+
 def test_dashboard_quota_boundaries(browser):
     from datetime import UTC, datetime, timedelta
 

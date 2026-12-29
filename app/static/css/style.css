@@ -1475,6 +1475,11 @@ dialog header h2 {
   .overview th:nth-child(3) {
     width: 28%;
   }
+  .overview:not(.sub-overview) td:nth-child(3) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: clip;
+  }
   .sub-overview th:first-child {
     width: 23%;
   }
