@@ -1,7 +1,7 @@
 services:
   proxyhub:
     build: .
-    image: proxyhub:0.5.0
+    image: proxyhub:2.0
     container_name: proxyhub
     restart: unless-stopped
     environment:
