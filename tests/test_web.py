@@ -364,6 +364,66 @@ def test_filter_checks_and_members(peers, probes, browser):
     expect(p.locator("#outbound-2")).to_have_count(0)
 
 
+def test_mobile_output_layout(browser):
+    p = browser(390)
+    signin(p)
+    nodes = [
+        dict(id=i, name="长节点名" * 12, source_name="示例订阅" * 8, health=health)
+        for i, health in [
+            (1, dict(state="success", latency_ms=128)),
+            (2, dict(state="success", latency_ms=1234)),
+            (12345, dict(state="failed")),
+        ]
+    ]
+    common = dict(node_ids=[1, 2, 12345], members=nodes, default_node_id=12345)
+    pools = [
+        dict(
+            common,
+            id=2,
+            name="自动" * 30,
+            type="AUTO",
+            running=True,
+            state="selected",
+            current_node_id=1,
+            failure_count=1,
+            failure_threshold=3,
+        ),
+        dict(common, id=3, name="手动", type="MANUAL", running=False, state="stopped"),
+    ]
+    pools.append(dict(id=4, name="空池", type="MANUAL", state="empty", members=[], node_ids=[]))
+    p.route("**/api/dashboard", lambda r: r.fulfill(json=dict(nodes=nodes, outbounds=pools)))
+    p.goto("/outbounds")
+    auto, manual = p.locator("#outbound-2"), p.locator("#outbound-3")
+    expect(auto).to_contain_text("3 个节点")
+    auto.locator("strong").tap()
+    manual.locator(".tag").last.tap()
+    expect(p.locator(".pool-summary").first).to_contain_text("连续失败 1 / 3")
+    expect(p.locator(".pool-summary").last).not_to_contain_text("连续失败")
+    expect(p.locator("tr[aria-current] small")).to_contain_text("当前")
+    expect(p.locator(".manual-pool tbody tr").last.locator("small")).to_contain_text("默认")
+    expect(p.locator("[data-act=switch]").first).to_have_text("设为默认")
+    for width in [390, 320]:
+        p.set_viewport_size({"width": width, "height": 844})
+        for index in [0, 1]:
+            left = auto.locator(".tag").nth(index).bounding_box()
+            right = manual.locator(".tag").nth(index).bounding_box()
+            assert left["x"] == right["x"] and left["width"] == right["width"] == 60
+        assert p.locator(".compact-output, .table, td small, td button").evaluate_all(
+            "els => els.every(el => el.scrollWidth <= el.clientWidth)"
+        )
+        assert p.locator("tbody tr").evaluate_all(
+            "rows => rows.every(row => row.offsetHeight >= 60)"
+        )
+        assert p.locator("td button").evaluate_all(
+            "els => els.every(el => el.offsetWidth === 44 && el.offsetHeight >= 44)"
+        )
+    auto.locator(".tag").first.tap()
+    expect(auto).to_have_attribute("aria-expanded", "false")
+    expect(manual).to_have_attribute("aria-expanded", "true")
+    p.locator("#outbound-4").tap()
+    expect(p.locator(".compact-output").last).to_contain_text("节点池为空")
+
+
 def test_long_list(peers, browser):
     p = browser(390)
     signin(p)

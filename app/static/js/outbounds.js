@@ -34,12 +34,27 @@ const current = (o) => node(o.current_node_id)
 const endpoint = (o) => (current(o) ? nodeTitle(current(o)) : o.state === "direct" ? "直连" : "—")
 function compact(o) {
   const n = current(o)
-  return `<section class="compact-output ${auto(o) ? "" : "manual-pool"}"><div class="output-head">
-    <button type="button" class="plain group-toggle" id="outbound-${o.id}" data-act="toggleOutput" data-id="${o.id}" aria-expanded="${open(o.id)}">
-      <span><strong>${esc(o.name)}</strong>${tag(o.type, auto(o) ? "auto" : "manual")}
-      <small>${n ? esc(n.name) : "—"} · ${o.members.length} 个节点</small></span>
-    </button><div>${status(o)}${n ? health(n) : ""}</div></div>
-    ${open(o.id) ? expandedPool(o) : ""}</section>`
+  const expanded = open(o.id)
+  return `<section class="compact-output ${auto(o) ? "" : "manual-pool"}">
+    <button type="button" class="plain group-toggle output-head" id="outbound-${o.id}" data-act="toggleOutput" data-id="${o.id}" aria-expanded="${expanded}">
+      <strong>${esc(o.name)}</strong>${tag(o.type, "auto")}${status(o)}
+      <small><span>${n ? esc(n.name) : "—"}</span>${expanded ? "" : ` · ${o.members.length} 个节点`}</small>
+      <span class="output-result">${health(n)}</span>
+    </button>
+    ${expanded ? expandedPool(o) : ""}</section>`
+}
+function poolSummary(o) {
+  const failures = `连续失败 ${o.failure_count} / ${o.failure_threshold}`
+  if (mobile.matches)
+    return `<div class="pool-summary"><span>节点池 · ${o.members.length} 个节点</span>${auto(o) ? failures : ""}</div>`
+  return subtext(auto(o)
+    ? "普通节点按顺序优先使用，保底节点不参与排序选路。" + failures
+    : "排序仅改变显示顺序，切换节点会同时更新默认选择。")
+}
+function compactMember(n, badges) {
+  return esc(n.name) + subtext(
+    `<span>${esc(n.source_name)}</span><span>#${n.id}</span>${badges}`,
+  )
 }
 function expandedPool(o) {
   const info = mobile.matches
@@ -48,16 +63,13 @@ function expandedPool(o) {
   const issue = [o.reason, o.switch_warning, o.all_failed && "全组不可用，仍保留原路由。"].filter(Boolean).join(" · ")
   if (direct(o)) return info + subtext("全局唯一直连出站，无需节点池。")
   if (!o.members.length)
-    return info + subtext(mobile.matches ? "节点池为空" : "节点池为空，点击编辑添加成员。")
+    return info + (mobile.matches ? poolSummary(o) + subtext("节点池为空") : subtext("节点池为空，点击编辑添加成员。"))
   return (
     info +
     (issue ? hint(esc(issue)) : "") +
-    (auto(o)
-      ? subtext((mobile.matches ? "" : "普通节点按顺序优先使用，保底节点不参与排序选路。") +
-          `连续失败 ${o.failure_count} / ${o.failure_threshold}`)
-      : mobile.matches ? "" : subtext("排序仅改变显示顺序，切换节点会同时更新默认选择。")) +
+    poolSummary(o) +
     table(
-      ["顺序", "节点 / 来源", "检测结果", "用途", "操作"],
+      mobile.matches ? ["节点 / 来源", "检测结果", "操作"] : ["顺序", "节点 / 来源", "检测结果", "用途", "操作"],
       o.members.map((m, index) => {
         const n = node(m.id)
         const key = o.id + "-" + m.id
@@ -71,13 +83,9 @@ function expandedPool(o) {
           !auto(o) && (m.id !== o.default_node_id || (o.running && m.id !== o.current_node_id))
             ? btn("switch", o.running ? "切换" : "设为默认", key, "link")
             : ""
-        return [
-          index + 1,
-          nodeTitle(n),
-          health(n),
-          badges || (mobile.matches ? "" : "—"),
-          `<div class="actions">${move}${choose}</div>`,
-        ]
+        const controls = `<div class="actions">${move}${choose}</div>`
+        if (mobile.matches) return [compactMember(n, badges), health(n), controls]
+        return [index + 1, nodeTitle(n), health(n), badges || "—", controls]
       }),
     )
   )

@@ -1096,19 +1096,6 @@ td .group-toggle {
   .hero + .panel {
     margin-top: 10px;
   }
-  .output-head strong,
-  .output-head small {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .output-head strong {
-    font-size: 14px;
-    color: var(--ink);
-  }
-  .compact-output .tag {
-    padding: 1px 6px;
-  }
   .compact-output {
     overflow: hidden;
     background: white;
@@ -1116,47 +1103,64 @@ td .group-toggle {
     border-radius: 12px;
     margin-bottom: 8px;
   }
-  .output-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    position: relative;
-    padding: 8px 12px;
+  .compact-output .tag {
+    padding: 1px 5px;
   }
-  .output-head .group-toggle {
-    flex: 1;
-    min-width: 0;
-    justify-content: flex-start;
-    text-align: left;
-    padding: 0;
-    gap: 6px;
-  }
-  .output-head .group-toggle::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-  .output-head .group-toggle::before {
-    flex-shrink: 0;
-  }
-  .output-head .group-toggle > span {
+  button.output-head {
     display: grid;
-    grid-template-columns: minmax(0, auto) auto;
-    align-items: center;
-    column-gap: 7px;
-    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) 60px 60px 16px;
+    gap: 4px 8px;
+    width: 100%;
+    padding: 12px 14px;
+    text-align: left;
+    outline-offset: -3px;
+  }
+  .output-head::before {
+    grid-area: 1 / 4 / 3 / 5;
+    justify-self: center;
+    margin: 0;
+    color: var(--muted);
+  }
+  .output-head > .tag {
+    justify-content: center;
+    padding-inline: 1px;
+  }
+  .output-head > .tag::before {
+    margin-right: 3px;
   }
   .output-head small {
-    grid-column: 1/-1;
+    display: flex;
+    grid-column: 1 / 3;
+    gap: 4px;
+    white-space: nowrap;
   }
-  .output-head > div {
-    display: grid;
-    gap: 3px;
-    justify-items: end;
-    margin-left: 6px;
+  .output-head strong,
+  .output-head small span,
+  .compact-output td:first-child,
+  .compact-output td small span:not(.tag) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .compact-output .hint {
+  .output-result {
+    justify-self: end;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .compact-output .hint,
+  .compact-output > small,
+  .pool-summary {
     margin: 0;
+    padding: 8px 14px;
+    overflow-wrap: anywhere;
+  }
+  .pool-summary {
+    display: flex;
+    justify-content: space-between;
+    background: #f5f8f6;
+    color: var(--muted);
+    font-size: 12px;
   }
   .compact-output table,
   .compact-output tbody,
@@ -1189,61 +1193,85 @@ td .group-toggle {
     font-weight: 400;
     max-width: none;
   }
+  .compact-output tr {
+    grid-template-columns: minmax(0, 1fr) 66px auto;
+    gap: 0;
+    min-height: 60px;
+    padding: 0 14px;
+  }
   .compact-output tr[aria-current] {
-    background: #e0f3e8;
+    background: #eaf8f1;
   }
   .compact-output td:first-child {
+    container-type: inline-size;
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .compact-output td small {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .compact-output td small span:nth-child(2) {
+    flex-shrink: 0;
+    max-width: 50%;
+  }
+  .compact-output td small .tag {
+    flex: none;
+  }
+  .compact-output td small span:first-child::after {
+    content: " ·";
+  }
+  @container (max-width: 100px) {
+    .compact-output td small:has(.tag) span:first-child {
+      display: none;
+    }
+    .compact-output td small:has(.tag) span:nth-child(2) {
+      flex-shrink: 1;
+    }
+  }
+  .compact-output tr[aria-current] small .tag.auto {
     display: none;
   }
   .compact-output td:nth-child(2) {
-    grid-row: 1/3;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    text-align: right;
   }
-  .compact-output td small {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 11px;
+  .compact-output td:nth-child(2) .tag.ok,
+  .output-result .tag.ok {
+    background: transparent;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
-  .compact-output td:nth-child(3),
-  .compact-output td:nth-child(4) {
-    grid-column: 2;
-    text-align: center;
-  }
-  .compact-output tr[aria-current] td:nth-child(4) .tag.auto {
+  .compact-output td:nth-child(2) .tag.ok::before,
+  .output-result .tag.ok::before {
     display: none;
-  }
-  .compact-output td:last-child {
-    grid-column: 3;
-    grid-row: 1/3;
   }
   .compact-output td .actions {
     display: grid;
-    grid-template-columns: 40px 40px;
+    grid-template-columns: repeat(2, 44px);
     gap: 0;
   }
   .manual-pool td .actions {
-    grid-template-columns: 40px 40px 44px;
+    grid-template-columns: repeat(3, 44px);
   }
   .compact-output td [data-act="down"] {
     grid-column: 2;
   }
-  .compact-output td [data-act="switch"] {
-    grid-column: 3;
-  }
   .compact-output td button.link {
-    padding: 0 4px;
+    padding: 0;
     text-align: center;
-    min-height: 40px;
+    min-height: 44px;
     font-size: 12px;
     margin: 0;
   }
-  .compact-output td [data-act="switch"] {
+  .compact-output td button[data-act="switch"] {
+    grid-column: 3;
     background: var(--green);
     color: white;
-    min-height: 34px;
+    padding-inline: 6px;
+    line-height: 1.35;
   }
   #records tr {
     grid-template-columns: auto 1fr;
@@ -1302,13 +1330,6 @@ dialog header h2 {
   min-width: 0;
 }
 @media (max-width: 900px) {
-  .manual-pool td [data-act="switch"] {
-    white-space: normal;
-    line-height: 1.15;
-  }
-  .output-head .group-toggle {
-    overflow-wrap: anywhere;
-  }
   .compact-output table {
     width: 100%;
   }

@@ -554,7 +554,7 @@ UUID 可手动填写或点击右侧「生成」填入。alterId 为非负整数�
 .mobile-member .switch { grid-column: 3; }
 ```
 
-[旧版手机出站截图](assets/frontend/mobile/outbounds.png)仅供对照，布局验收以本节表格与尺寸为准，页面实现后更新截图。
+![手机出站卡片、节点排序与手动切换（示例数据）](assets/frontend/mobile/outbounds.png)
 
 ## 11. 路由页面
 
