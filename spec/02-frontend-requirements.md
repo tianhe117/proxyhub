@@ -127,7 +127,7 @@ tbody tr:hover { background: #fafcfb; }
 
 ### 3.3 分组与折叠
 
-标题前的箭头向右表示收起，向下表示展开。点击名称或箭头原位切换，允许同时展开多组。组内操作不触发折叠。折叠控件以 `aria-expanded` 表达状态。
+折叠箭头向右表示收起，向下表示展开。箭头通常位于标题前，手机出站卡片按 §10.11 放在最右侧。点击名称或箭头原位切换，允许同时展开多组。组内操作不触发折叠。折叠控件以 `aria-expanded` 表达状态。
 
 ### 3.4 状态标签与高亮
 
@@ -508,20 +508,53 @@ UUID 可手动填写或点击右侧「生成」填入。alterId 为非负整数�
 
 ### 10.11 移动端差异
 
-每个出站为独立折叠卡片。左侧首行显示名称及类型，次行显示实际出口及节点数。右侧显示状态和延时。展开后直接列出成员，异常说明按需出现。
+手机仅展示 MANUAL 和 AUTO。沿用 §4.5 的页面横向留白 12 px、卡片间距 8 px 和圆角 12 px。卡片标题、信息栏、异常提示、空池提示和成员行左右内边距统一为 14 px，出站名、节点池标题和成员名称左对齐。
 
-成员行左侧为名称、来源及 ID，中间为检测结果及用途，右侧为操作。当前节点优先显示「当前」。隐藏序号和表头。保留上移、下移、切换的固定位置，不可用的移动按钮留空。切换按钮使用深绿色。
+#### 卡片头部
+
+整块标题区可点击，含右侧标签和箭头。上下留白 12 px。第一行从右向左固定箭头、运行状态和类型的位置，列间距 8 px。不同卡片的对应列纵向对齐。
+
+| 位置 | 第一行 | 第二行 |
+|---|---|---|
+| 左侧自适应区 | 出站名，15 px 加粗 | 实际出口，12 px。收起时末尾保留「· N 个节点」，展开时数量移至信息栏 |
+| 类型列，60 px | AUTO 或 MANUAL，浅蓝底，文字居中 | 让给实际出口摘要 |
+| 状态列，60 px | 运行状态，颜色沿用 §3.4 | 实际出口检测结果，与状态右边缘对齐 |
+| 最右列，16 px | 折叠箭头跨两行垂直居中 | 同上 |
+
+长名称单行省略，节点数、类型、状态和箭头保持完整。无实际出口时显示「—」。仅此处 MANUAL 与 AUTO 共用浅蓝底，其他页面沿用 §3.4。
+
+#### 展开信息栏
+
+浅灰底，上下留白 8 px，文字 12 px。左侧显示「节点池 · N 个节点」，AUTO 右侧显示「连续失败 0 / 3」，数值取该出站的实际计数和阈值。MANUAL 省略计数。手机省略桌面选路说明，异常提示按需单列。空池显示「节点池为空」。
+
+#### 成员列表
+
+隐藏表头和序号。行高至少 60 px，细线分隔。各列垂直居中，列宽不随单行内容变化。
+
+- **节点信息**　首行显示 14 px 节点名，次行以 12 px 显示「来源 · #编号」，后接「当前」「默认」或「保底」标签。当前行用浅绿底 `#eaf8f1`，同时为默认或保底时优先显示「当前」。长名称和来源可截断。窄屏次行空间不足时，先省略来源，再省略编号，保留用途标签。
+- **检测结果**　固定 66 px，右对齐，使用 12 px 等宽数字。成功时直接显示「237 ms」，省去绿色底和圆点。检测中、失败、未知等保留状态文字及对应语义色。
+- **操作**　「上移」「下移」各占 44 × 44 px 触控区。MANUAL 另留深绿色「切换」或「设为默认」按钮位，操作条件和确认流程同 §10.8。不可用的位置留空，首末行及当前行不挪动其余按钮。窄屏可将「设为默认」分两行显示。
 
 ```css
-.mobile-member { display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
-                 align-items: center; gap: 0 6px; padding: 6px 10px; }
-.mobile-member .actions { display: grid; grid-template-columns: 40px 40px; gap: 0; }
-.manual-pool .mobile-member .actions { grid-template-columns: 40px 40px 44px; }
+.mobile-output-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) 60px 60px 16px;
+  gap: 4px 8px; align-items: center; padding: 12px 14px;
+}
+.mobile-output-head .summary { grid-area: 2 / 1 / 3 / 3; }
+.mobile-output-head .result { grid-area: 2 / 3; justify-self: end; }
+.mobile-output-head .arrow { grid-area: 1 / 4 / 3 / 5; }
+.mobile-member {
+  display: grid; grid-template-columns: minmax(0, 1fr) 66px auto;
+  align-items: center; min-height: 60px; padding: 0 14px;
+}
+.mobile-member .actions { display: grid; grid-template-columns: repeat(2, 44px); gap: 0; }
+.manual-pool .mobile-member .actions { grid-template-columns: repeat(3, 44px); }
+.mobile-member .actions button { min-height: 44px; padding: 0; }
 .mobile-member .down { grid-column: 2; }
 .mobile-member .switch { grid-column: 3; }
 ```
 
-![手机出站排序与切换](assets/frontend/mobile/outbounds.png)
+[旧版手机出站截图](assets/frontend/mobile/outbounds.png)仅供对照，布局验收以本节表格与尺寸为准，页面实现后更新截图。
 
 ## 11. 路由页面
 
