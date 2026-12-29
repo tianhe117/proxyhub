@@ -1,4 +1,4 @@
-import { api, label } from "./api.js"
+import { api, label, useRevision } from "./api.js"
 import { data, network, status, impact, showImpact } from "./network.js"
 import { health, nodeTitle, probe } from "./nodes.js"
 import {
@@ -44,7 +44,7 @@ function compact(o) {
 function expandedPool(o) {
   const info = mobile.matches
     ? ""
-    : `<div class="line"><div>关联入站 · ${names(o)}</div>${direct(o) ? "" : btn("outputConfig", "名称与类型", o.id, "link")}</div>`
+    : `<div class="line"><div>关联入站 · ${names(o)}</div></div>`
   const issue = [o.reason, o.switch_warning, o.all_failed && "全组不可用，仍保留原路由。"].filter(Boolean).join(" · ")
   if (direct(o)) return info + subtext("全局唯一直连出站，无需节点池。")
   if (!o.members.length)
@@ -137,21 +137,6 @@ actions.poolTest = (id) => {
   outbounds()
   return probe({ scope: "outbound", outbound_id: id })
 }
-actions.outputConfig = (id) => {
-  const o = out(id)
-  const form = modal(
-    "名称与类型",
-    field("name", "名称", o.name) + pick("type", "类型", types(), o.type) + hint("关联入站 · " + names(o)),
-    "保存",
-    async (f) => {
-      const result = await api("/outbounds/" + id, "PATCH", f)
-      return result.message
-    },
-  )
-  const type = form.elements.type
-  type.onchange = () => showImpact(form, "PATCH", "/outbounds/" + id, { type: type.value })
-  type.onchange()
-}
 let moves = Promise.resolve()
 for (const direction of ["up", "down"]) {
   actions[direction] = (key) => {
@@ -169,24 +154,71 @@ for (const direction of ["up", "down"]) {
     return moves
   }
 }
-async function choose(path, body) {
+async function saveSteps(steps, confirmation) {
+  let saved = ""
+  for (const [index, step] of steps.entries()) {
+    let result
+    try {
+      result = await api(step.path, step.method, step.body, confirmation)
+    } catch (err) {
+      if (!saved) throw err
+      return saved + step.label + "保存失败：" + err.message
+    }
+    if (result.status !== "success") {
+      const message = result.message || result.errors.map((e) => e.message).join("、")
+      const next = steps[index + 1]
+      return saved + message + (next ? "。未提交" + next.label : "")
+    }
+    saved = step.label + "已保存。"
+    confirmation = undefined
+    useRevision(result)
+  }
+}
+
+async function choose(steps) {
+  const { path, body } = steps[0]
   const scope = await impact("PUT", path, body)
-  const action = scope.affected.running ? "切换" : "设为默认"
+  const target = scope.affected.target
+  const note = steps.length > 1 ? "。切换成功后再保存名称。" : ""
   confirmAction(
     "切换默认节点",
-    label(scope.affected.target) + " · " + node(scope.affected.target.id).source_name + "。" + scope.message,
-    async () => {
-      const result = await api(path, "PUT", body, scope.confirmation)
-      if (result.status !== "success") return result.message || result.errors.map((e) => e.message).join("、")
-      return "默认节点已更新"
-    },
-    action,
+    label(target) + " · " + node(target.id).source_name + "。" + scope.message + note,
+    async () => (await saveSteps(steps, scope.confirmation)) || (steps.length === 1 ? "默认节点已更新" : "已保存"),
+    scope.affected.running ? "切换" : "设为默认",
   )
   return false
 }
 actions.switch = (key) => {
   const [id, node_id] = key.split("-").map(Number)
-  return choose("/outbounds/" + id + "/selection", { node_id })
+  return choose([{ method: "PUT", path: "/outbounds/" + id + "/selection", body: { node_id }, label: "默认节点" }])
+}
+
+function saveOutput(o, fields, members) {
+  const path = "/outbounds/" + o.id
+  const name = fields.name.trim()
+  if (!name) throw Error("请输入出站名称")
+  const patch = {}
+  if (name !== o.name) patch.name = name
+  if (fields.type !== o.type) patch.type = fields.type
+
+  const ids = new Set(o.node_ids)
+  const samePool = members.node_ids.length === ids.size && members.node_ids.every((id) => ids.has(id))
+  const selectionChanged = samePool && members.default_node_id !== o.default_node_id
+  const steps = []
+  if (!samePool || selectionChanged) {
+    const selection = auto(o) || fields.type === "AUTO" ? "保底节点" : "默认节点"
+    steps.push({ method: "PUT", path: path + "/members", body: members, label: samePool ? selection : "节点池" })
+  }
+  if (patch.name || patch.type) {
+    const label = [patch.name && "名称", patch.type && "类型"].filter(Boolean).join("和")
+    steps.push({ method: "PATCH", path, body: patch, label })
+  }
+  if (!steps.length) return "未作修改"
+
+  // Save a changed selection on the AUTO side of a conversion to avoid a live MANUAL switch.
+  if (selectionChanged && patch.type === "AUTO") steps.reverse()
+  if (selectionChanged && !auto(o) && !patch.type && o.running) return choose(steps)
+  return saveSteps(steps)
 }
 
 let pool, def, poolType
@@ -195,10 +227,10 @@ actions.output = (id) => {
   poolType = o?.type || "MANUAL"
   pool = [...(o?.node_ids || [])]
   def = o?.default_node_id
-  const path = id ? "/outbounds/" + id + "/members" : "/outbounds"
   const form = modal(
     o ? "编辑出站 · " + o.name : "新建出站",
-    `${o ? hint("成员变化将重启运行中的 Gateway。关联入站 · " + names(o)) : field("name", "名称") + pick("type", "类型", types())}
+    `${field("name", "名称", o?.name) + pick("type", "类型", types(), poolType)}
+    ${o ? hint("") + subtext("成员变化将重启运行中的 Gateway。") : ""}
     <div id="pool"></div><h3>添加成员</h3>
     <div class="filters"><input type="search" id="match" placeholder="搜索节点名称"><select id="origin" aria-label="筛选来源">${options(
       [["", "全部来源"], ["self", "自建"], ...data.subscriptions.map((s) => [s.id, label(s)])],
@@ -207,28 +239,19 @@ actions.output = (id) => {
     "保存",
     async (f) => {
       const body = { node_ids: pool, default_node_id: def || null }
-      if (o) {
-        if (
-          !auto(o) && o.running &&
-          def !== o.default_node_id &&
-          pool.length === o.node_ids.length &&
-          pool.every((k) => o.node_ids.includes(k))
-        ) {
-          return choose(path, body)
-        }
-        await api(path, "PUT", body)
-      } else await api(path, "POST", { ...body, name: f.name, type: f.type })
+      if (o) return saveOutput(o, f, body)
+      await api("/outbounds", "POST", { ...body, name: f.name, type: f.type })
     },
     true,
   )
-  if (o) showImpact(form, "PUT", path, { node_ids: pool, default_node_id: def })
-  else form.elements.type.onchange = (e) => {
-    poolType = e.target.value
+  form.elements.type.onchange = () => {
+    poolType = form.elements.type.value
+    if (o) showImpact(form, "PATCH", "/outbounds/" + id, { type: poolType })
     drawPool()
   }
   $("#match").oninput = available
   $("#origin").onchange = available
-  drawPool()
+  form.elements.type.onchange()
 }
 function available() {
   const q = $("#match").value.toLowerCase(),

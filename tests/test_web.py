@@ -262,6 +262,18 @@ def test_mobile_switch(peers, probes, browser):
     expect(phone.locator("tbody tr").last).to_contain_text("默认")
     assert not phone.locator("tr[aria-current]").count()
 
+    p.goto("/outbounds#outbound-2")
+    p.click('[data-act=output][data-id="2"]')
+    p.select_option("[name=type]", "AUTO")
+    p.click('[name=default][value="2"]')
+    submit(p)
+    expect(p.locator(".expanded-row tbody tr").first).to_contain_text("保底")
+    p.click('[data-act=output][data-id="2"]')
+    p.select_option("[name=type]", "MANUAL")
+    p.click('[name=default][value="1"]')
+    submit(p)
+    expect(p.locator(".expanded-row tbody tr").last).to_contain_text("默认")
+
 
 def test_filter_checks_and_members(peers, probes, browser):
     p = browser()
@@ -310,10 +322,43 @@ def test_filter_checks_and_members(peers, probes, browser):
     p.click('[data-act=leave][data-id="2"]')
     submit(p)
     expect(p.locator(".expanded-row tbody tr")).to_have_count(1)
-    p.click("[data-act=outputConfig]")
+    p.click('[data-act=output][data-id="2"]')
+    expect(p.locator("[name=name]")).to_have_value("<i>长名称</i>" + "出站" * 50)
+    expect(p.locator("[name=type]")).to_have_value("MANUAL")
+    assert not p.locator("[data-act=outputConfig]").count()
+    writes = []
+    p.on(
+        "request", lambda req: writes.append(req.method) if req.method in ("PUT", "PATCH") else None
+    )
+    submit(p)
+    expect(p.locator("#toast")).to_have_text("未作修改")
+    assert not writes
+    p.click('[data-act=output][data-id="2"]')
     p.fill("[name=name]", "重命名")
     submit(p)
     expect(p.locator("#outbound-2")).to_have_text("重命名")
+    assert writes == ["PATCH"]
+    p.click('[data-act=output][data-id="2"]')
+    p.fill("[name=name]", "组合修改")
+    p.select_option("[name=type]", "AUTO")
+    expect(p.locator("#pool")).to_contain_text("保底")
+    p.click('[data-act=join][data-id="2"]')
+    submit(p)
+    expect(p.locator("#outbound-2")).to_have_text("组合修改")
+    expect(p.locator(".expanded-row tbody tr")).to_have_count(2)
+    assert writes == ["PATCH", "PUT", "PATCH"]
+
+    p.click('[data-act=output][data-id="2"]')
+    expect(p.locator("[name=type]")).to_have_value("AUTO")
+    p.fill("[name=name]", "未保存")
+    p.click('[data-act=leave][data-id="2"]')
+    p.route(
+        "**/api/outbounds/2", lambda r: r.fulfill(status=409, json={"message": "版本冲突"}), times=1
+    )
+    submit(p)
+    expect(p.locator("#toast")).to_contain_text("节点池已保存。名称保存失败：版本冲突")
+    expect(p.locator(".expanded-row tbody tr")).to_have_count(1)
+    expect(p.locator("#outbound-2")).to_have_text("组合修改")
     p.click("[data-act=removeOut]")
     submit(p)
     expect(p.locator("#outbound-2")).to_have_count(0)
@@ -579,9 +624,7 @@ def test_mobile_auto(peers, probes, browser):
     signin(phone)
     phone.locator(".compact-route").tap()
     expect(phone.locator("tr[aria-current]")).to_contain_text("#1", timeout=12000)
-    assert not phone.locator(
-        "[data-act=switch],[data-act=outputConfig],[data-act=poolTest]"
-    ).count()
+    assert not phone.locator("[data-act=switch],[data-act=output],[data-act=poolTest]").count()
     phone.tap('[data-act=up][data-id="2-2"]')
     expect(phone.locator("tr[aria-current]")).to_contain_text("#2", timeout=12000)
     assert phone.evaluate("document.body.scrollWidth<=innerWidth")
@@ -599,12 +642,26 @@ def test_mobile_auto(peers, probes, browser):
         assert probes.ping(stream) == "-"
     p.reload()
     expect(p.locator("tr[aria-current]")).to_contain_text("#2")
-    p.click("[data-act=outputConfig]")
+    p.click('[data-act=output][data-id="2"]')
     p.select_option("[name=type]", "MANUAL")
     expect(p.locator("dialog")).to_contain_text("重启")
     submit(p)
     expect(p.locator("tr[aria-current]")).to_contain_text("默认")
     expect(p.locator("tr[aria-current]")).to_contain_text("#3")
+
+    for cancel in (True, False):
+        p.click('[data-act=output][data-id="2"]')
+        p.fill("[name=name]", "手动")
+        p.click('[name=default][value="1"]')
+        p.click("dialog footer button:last-child")
+        expect(p.locator("dialog")).to_contain_text("切换成功后再保存名称")
+        if cancel:
+            p.keyboard.press("Escape")
+            assert p.request.get("/api/outbounds/2").json()["name"] == "自动"
+        else:
+            submit(p)
+            expect(p.locator("#outbound-2")).to_have_text("手动")
+            expect(p.locator("tr[aria-current]")).to_contain_text("#1")
 
 
 def test_core_management(releases, browser):
