@@ -2,7 +2,7 @@ import secrets
 import sqlite3
 
 import pytest
-from conftest import ORIGIN, login
+from conftest import login
 from fastapi.testclient import TestClient
 
 from app.main import application
@@ -57,12 +57,11 @@ def test_sessions(client, tmp_path):
         assert extra.get("/api/" + path).status_code == 401
     invalid = secrets.token_hex()
     bad = dict(username="admin", password=invalid)
-    assert extra.post("/api/login", json=bad).status_code == 403
-    assert extra.post("/api/login", json=bad, headers=ORIGIN).status_code == 401
+    assert extra.post("/api/login", data=bad).status_code == 415
+    assert extra.post("/api/login", json=bad).status_code == 401
     login(extra)
     assert "httponly" in str(extra.cookies.jar._cookies).lower()
     assert extra.post("/api/logout", headers={"X-CSRF-Token": "x"}).status_code == 403
-    assert extra.post("/api/logout", headers={"origin": "https://example.org"}).status_code == 403
     new = secrets.token_hex()
     body = dict(username="u", current_password=invalid, new_password=new, confirm_password=new)
     assert client.put("/api/account", json=body).status_code == 422
@@ -79,6 +78,16 @@ def test_sessions(client, tmp_path):
     client.headers["X-CSRF-Token"] = client.get("/api/session").json()["csrf_token"]
     assert client.post("/api/logout").is_success
     assert client.get("/api/session").status_code == 401
+
+
+def test_nginx_https_login(tmp_path):
+    with application(tmp_path) as app, TestClient(app, base_url="http://proxyhub:8080") as c:
+        c.headers.update({"Origin": "https://panel.example.org:8443", "X-Forwarded-Proto": "https"})
+        auth = c.post("/api/login", json={"username": "admin", "password": "tianhe"})
+        assert auth.status_code == 200
+        assert c.post("/api/logout").status_code == 403
+        c.headers["X-CSRF-Token"] = auth.json()["csrf_token"]
+        assert c.post("/api/logout").status_code == 200
 
 
 def test_settings_logs(client):
@@ -139,10 +148,6 @@ def test_exit_guards(client):
     hub.server = SimpleNamespace(should_exit=False)
     path = "/system/exit"
     args = dict(path=path, method="POST")
-    assert (
-        c.post("/api" + path, json={}, headers={"Origin": "https://invalid.test"}).status_code
-        == 403
-    )
     assert c.post("/api" + path, json={}, headers={"X-CSRF-Token": "bad"}).status_code == 403
     save(c, path, status=409)
     token = save(c, "/impact", args)["confirmation"]

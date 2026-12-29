@@ -100,11 +100,16 @@ def create_app(hub):
             if not login and not csrf:
                 return JSONResponse({"message": "请重新登录", "code": "unauthorized"}, 401)
             if request.method not in ("GET", "HEAD"):
-                if request.headers.get("origin") != str(request.base_url).rstrip("/") or (
-                    not login and request.headers.get("x-csrf-token") != csrf
-                ):
+                if login:
+                    media_type = request.headers.get("content-type", "").partition(";")[0]
+                    if media_type.strip().lower() != "application/json":
+                        return JSONResponse(
+                            {"message": "登录请求仅支持 JSON", "code": "unsupported_media_type"},
+                            415,
+                        )
+                elif request.headers.get("x-csrf-token") != csrf:
                     return JSONResponse(
-                        {"message": "来源或防伪校验失败，请刷新", "code": "forbidden"}, 403
+                        {"message": "防伪校验失败，请刷新", "code": "forbidden"}, 403
                     )
         try:
             response = await call_next(request)

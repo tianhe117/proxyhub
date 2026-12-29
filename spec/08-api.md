@@ -12,7 +12,7 @@
 |---|---|
 | 200、201 | 查询、更新、删除或新建成功。操作结果仍须读取 status |
 | 202 | 已受理。退出程序直接返回 exiting，其他操作返回 task_id。轮询 GET /tasks/{id}，禁止自动重复提交 |
-| 401、403 | 未登录或会话失效、来源或防伪校验失败 |
+| 401、403 | 未登录或会话失效、防伪校验失败 |
 | 404、409 | 对象或任务不存在、引用冲突、确认过期、端口冲突或运行条件变化 |
 | 422 | 参数、订阅或节点校验失败，返回对应字段或条目位置 |
 | 500、503 | 保存或执行异常、内核或依赖不可用。附已完成步骤及恢复情况 |
@@ -35,7 +35,7 @@ dashboard 额外返回 inbounds、outbounds、nodes、subscriptions 脱敏快照
 
 ## 2. A 批 · 账号、设置与日志
 
-仅登录接口允许匿名调用。登录校验同源，成功设置随机会话 Cookie，使用 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure。服务端内存保存会话，登录与会话查询返回 csrf_token，后续写请求校验来源和 X-CSRF-Token。退出撤销当前会话，改账号撤销全部会话。收到 401 清理敏感表单并返回登录页，不重放请求。
+仅登录接口允许匿名调用。登录仅接受 application/json（否则返回 415），成功设置随机会话 Cookie，使用 HttpOnly、SameSite=Strict，HTTPS 下启用 Secure。服务端内存保存会话，登录与会话查询返回 csrf_token，后续写请求校验 X-CSRF-Token。退出撤销当前会话，改账号撤销全部会话。收到 401 清理敏感表单并返回登录页，不重放请求。
 
 | 方法与路径 | 请求 | 返回 |
 |---|---|---|
@@ -150,7 +150,7 @@ DIRECT 只读。MANUAL 切换前 /impact 返回目标和所有受影响入站。
 
 | 方法与路径 | 输入及结果 |
 |---|---|
-| POST /system/exit | 空对象。先对同路径 POST /impact，提交一次性 X-Confirmation。校验登录、来源、防伪令牌和确认范围。202 返回 status=exiting，不创建轮询任务。重启后旧会话失效 |
+| POST /system/exit | 空对象。先对同路径 POST /impact，提交一次性 X-Confirmation。校验登录、防伪令牌和确认范围。202 返回 status=exiting，不创建轮询任务。重启后旧会话失效 |
 | POST /service/{action} | start、stop、restart-all、disconnect-all。除 start 外先确认范围。202，终态含服务开关、实际实例数、失败对象及原因 |
 | GET /core | installed、version、previous_version、可用操作和当前任务 ID |
 | POST /core/{action} | install、upgrade、downgrade。安装或升级可指定 target_version，省略时解析发布目标。降级限唯一上一版。确认时固定目标及影响，202 返回任务 ID |
