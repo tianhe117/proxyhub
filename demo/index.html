@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>ProxyHub</title>
+    <link rel="icon" href="icons/logo.svg" />
+    <link rel="stylesheet" href="css/style.css?v=6" />
+    <script src="vendor/js-yaml.min.js" defer></script>
+    <script type="importmap">
+      { "imports": {
+        "./js/pages/network.js": "./js/pages/network.js?v=6",
+        "./js/pages/system.js": "./js/pages/system.js?v=6",
+        "./js/ui.js": "./js/ui.js?v=6"
+      } }
+    </script>
+    <script type="module" src="js/app.js?v=6"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <dialog aria-labelledby="title"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

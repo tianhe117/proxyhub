@@ -1,0 +1,11 @@
+# 复制为 compose.override.yaml，按需修改。需要 Docker Compose 2.24.4 或更高版本。
+services:
+  proxyhub:
+    environment:
+      TZ: Asia/Shanghai
+    # !override 替换整个端口列表，请保留管理页面映射。
+    ports: !override
+      - "8080:8080"
+      # 按面板中的入站端口和协议添加映射，默认向所有网卡发布。
+      # - "666:666/tcp"
+      # - "666:666/udp"

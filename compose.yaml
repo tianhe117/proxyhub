@@ -1,0 +1,13 @@
+services:
+  proxyhub:
+    build: .
+    image: proxyhub:0.5.0
+    container_name: proxyhub
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+    volumes:
+      - .:/app
+      - ${PROXYHUB_DATA:-./data}:/data
