@@ -69,7 +69,7 @@ dashboard 额外返回 inbounds、outbounds、nodes、subscriptions 脱敏快照
 
 | 方法与路径 | 请求与返回 |
 |---|---|
-| GET /dashboard | service_enabled、service_state、core、providers、gateways、stats、routes、errors。实例统计含运行数和总数，四项统计含总数及 02 §6 的次要统计 |
+| GET /dashboard | service_enabled、service_state、core、providers、gateways、stats、subscriptions、routes、errors。实例统计含运行数和总数，四项统计含总数及 02 §6 的次要统计 |
 | GET /inbounds、GET /inbounds/{id} | 名称、协议、端口、脱敏认证方式、非敏感协议参数、绑定出站和监听状态 |
 | POST /inbounds、PATCH /inbounds/{id} | name、protocol、port、options。新建默认 mixed，编辑不接受绑定或监听 IP。返回保存对象及受影响实例 |
 | DELETE /inbounds/{id} | 有绑定返回 409 referenced 和引用列表 |
@@ -95,6 +95,7 @@ options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、
 |---|---|
 | GET /subscriptions、GET /subscriptions/{id} | 名称、域名、include、exclude、节点数、上传／下载／总量、到期时间、刷新和同步时间及错误、Provider 状态 |
 | POST /subscriptions、PATCH /subscriptions/{id} | name、url、include、exclude。关键词用文本，编辑 URL 留空保留。仅保存，返回脱敏对象 |
+| POST /subscriptions/refresh-all（待实现） | 无业务参数，202 返回 task_id。仅刷新元信息，已有批次运行时返回 409 busy |
 | POST /subscriptions/{id}/refresh | 202，仅读响应头，返回更新后的元信息和刷新时间 |
 | POST /subscriptions/{id}/sync | 202，结果含 added、updated、removed、skipped、skipped_items、affected、empty_outbound_ids。失败含 stage 和原配置保留情况 |
 | DELETE /subscriptions/{id} | 校验全部所属节点引用后删除，返回停止结果 |
@@ -107,7 +108,9 @@ options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、
 
 订阅读取对象含 id、name、domain、include、exclude、node_count、upload、download、total、expire、expiry_state、refreshed_at、synced_at、refresh_error、sync_error、summary、provider、busy。expiry_state 为 unknown、valid、soon 或 expired。provider 为 inactive、running 或 failed。域名不含端口或路径。列表、详情及任务均不返回 url、raw、environment 或节点凭据。dashboard 的 stats.subscriptions.failed 统计最近同步失败的来源数量，刷新失败另列。
 
-刷新和同步的 202 响应只含 task_id，轮询读取 result。成功含最新元信息、revision 和 changed，页面再读快照。重复任务返回 409 busy，缺内核同步返回 503 no_core。同步失败示例如下。preserved 指本次任务没有提交候选配置。运行回滚情况见 message 和 unrecovered，过期任务不覆盖其他用户操作。
+批量刷新通过 GET /tasks/{id} 查询。total 为受理时的订阅总数，completed 包含成功、失败和跳过项。items 按 subscription_id 标识来源，完成项的 status 为 success、failed 或 skipped，失败及跳过项附脱敏原因。result 中 succeeded、failed、skipped 分别给出数量。无订阅时以总数 0 成功结束。全部成功返回 success，全部失败返回 failed，混合结果或全部跳过返回 partial。完成后重读 GET /dashboard。订阅概览使用现有 subscriptions 字段，不因读取快照触发外部请求。
+
+单个订阅刷新和同步的 202 响应只含 task_id，轮询读取 result。成功含最新元信息、revision 和 changed，页面再读快照。重复任务返回 409 busy，缺内核同步返回 503 no_core。同步失败示例如下。preserved 指本次任务没有提交候选配置。运行回滚情况见 message 和 unrecovered，过期任务不覆盖其他用户操作。
 
 ```json
 {"status":"failed","code":"invalid_field","stage":"校验","saved":false,"preserved":true,"message":"校验失败，过滤或校验后没有有效节点"}
