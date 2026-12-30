@@ -210,6 +210,14 @@ async def listing(request: Request):
 
 
 @router.get("/subscriptions/{key}")
+async def subscription_detail(request: Request, key: int):
+    h = request.app.state.hub
+    async with h.lock:
+        await h.rt.observe()
+        item = require(h.net.subscriptions, key)
+        return dict(subscription_view(h, item), note=item["note"])
+
+
 @router.get("/inbounds/{key}")
 @router.get("/outbounds/{key}")
 async def detail(request: Request, key: int):
@@ -497,7 +505,7 @@ async def checks(request: Request, body: Check):
         )
 
 
-class EditSubscription(Model):
+class SubscriptionFields(Model):
     name: str = Field(default=None, pattern=r"\S")
     url: str = ""
     include: str = ""
@@ -512,7 +520,11 @@ class EditSubscription(Model):
         return value
 
 
-class Subscription(EditSubscription):
+class EditSubscription(SubscriptionFields):
+    note: str = Field(default="", max_length=500)
+
+
+class Subscription(SubscriptionFields):
     name: str = Field(pattern=r"\S")
     url: str
 
@@ -542,7 +554,7 @@ async def subscription(request: Request, body: dict = {}):
                     "summary",
                 )
             )
-            item.update(id=key, environment={})
+            item.update(id=key, environment={}, note="")
             new.subscriptions[key] = item
         else:
             try:

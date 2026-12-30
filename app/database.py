@@ -25,7 +25,7 @@ def database(root):
                     db.execute("INSERT INTO admin VALUES(1,?,?)", ("admin", hasher.hash("tianhe")))
                     db.execute("INSERT INTO settings VALUES(1,?)", (Health().model_dump_json(),))
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (1, 2, 3, 4):
+            if version not in (1, 2, 3, 4, 5):
                 raise ValueError
             username, encoded = db.execute(
                 "SELECT username,password_hash FROM admin WHERE id=1"
@@ -56,6 +56,11 @@ def database(root):
                         "CHECK(reset_cycle_months IN (1, 3, 6, 12))"
                     )
                     db.execute("PRAGMA user_version=4")
+            if version < 5:
+                with db:
+                    db.execute("BEGIN")
+                    db.execute("ALTER TABLE subscriptions ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+                    db.execute("PRAGMA user_version=5")
         except Exception:
             raise RuntimeError("数据库、管理员凭据或检测设置损坏，请检查备份") from None
         (root / "proxyhub.lock").write_text("initialized\n")

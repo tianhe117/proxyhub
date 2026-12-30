@@ -938,6 +938,35 @@ def test_dashboard_quota_boundaries(browser):
     expect(rows.nth(5)).to_contain_text("未知")
 
 
+def test_subscription_note(browser):
+    p = browser()
+    signin(p)
+    p.goto("/subscriptions")
+    p.click('[data-act=subscription][data-id=""]')
+    field = p.locator("[name=note]")
+    expect(field).to_have_count(0)
+    p.fill("[name=name]", "示例订阅")
+    p.fill("[name=url]", "https://example.org")
+    submit(p)
+    edit = p.locator('[data-act=subscription][data-id="1"]')
+    edit.click()
+    expect(field).to_have_value("")
+    note = "测试备注\n</textarea><b>文本</b>"
+    field.fill(note)
+    submit(p)
+    expect(p.locator("#page")).not_to_contain_text("测试备注")
+    p.route("**/api/subscriptions/1", lambda route: route.abort(), times=1)
+    edit.click()
+    expect(p.locator("#toast")).to_contain_text("网络请求失败")
+    expect(p.locator("dialog")).not_to_be_visible()
+    edit.click()
+    expect(field).to_have_value(note)
+    field.fill("")
+    submit(p)
+    edit.click()
+    expect(field).to_have_value("")
+
+
 def test_reset_cycle(browser):
     p = browser()
     signin(p)

@@ -179,11 +179,13 @@ export function subscriptions() {
     </section>`
 }
 
-actions.subscription = (id) => {
-  const s = find(id)
+actions.subscription = async (id) => {
+  const s = id ? await api(path(id)) : null
+  if (dialog.open) return
+  if (id && typeof s.note !== "string") throw Error("无法读取订阅备注，请检查服务版本")
   const keywords = (name, text) =>
     `<label>${text}<textarea name="${name}" rows="2" placeholder="逗号或换行分隔">${esc(s?.[name])}</textarea></label>`
-  modal(
+  const form = modal(
     id ? "编辑订阅" : "添加订阅",
     field("name", "订阅名称", s?.name) +
       field(
@@ -204,6 +206,7 @@ actions.subscription = (id) => {
       hint("按订阅到期日推算重置日期。") +
       keywords("include", "包含关键词") +
       keywords("exclude", "排除关键词") +
+      (id ? '<label>备注（选填）<textarea name="note" rows="4" maxlength="500" placeholder="最多 500 字，请勿填写密码或密钥"></textarea></label>' : "") +
       hint("仅保存配置，地址和过滤条件在下一次同步时应用到节点。"),
     "保存",
     async (body) => {
@@ -212,6 +215,7 @@ actions.subscription = (id) => {
       return "已保存，周期立即生效，地址和过滤条件下次同步时生效"
     },
   )
+  if (id) form.elements.note.value = s.note
 }
 actions.deleteSub = (id) => del(find(id), () => api(path(id), "DELETE"))
 

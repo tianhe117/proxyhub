@@ -39,7 +39,7 @@ def pool(c, ids, default=None):
     return dict(port=7790 + key)
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_migration(tmp_path, version):
     with contextlib.closing(sqlite3.connect(tmp_path / "proxyhub.db")) as db, db:
         db.executescript(Path("app/schema.sql").read_text())
@@ -54,22 +54,26 @@ def test_migration(tmp_path, version):
         db.execute("DELETE FROM outbounds WHERE id=8")
         if version >= 2:
             db.executescript(Path("app/subscriptions.sql").read_text())
-        if version == 3:
+        if version >= 3:
             db.executescript(Path("app/auto.sql").read_text())
             db.execute(
                 "INSERT INTO subscriptions(name,url,include,exclude,environment,total) "
                 "VALUES('S','https://example.org','','','{}',123)"
             )
+        if version == 4:
+            db.execute("ALTER TABLE subscriptions ADD COLUMN reset_cycle_months INTEGER")
+            db.execute("PRAGMA user_version=4")
     for _ in range(2):
         with application(tmp_path) as app:
             h = app.state.hub
-            assert h.db.execute("PRAGMA user_version").fetchone()[0] == 4
+            assert h.db.execute("PRAGMA user_version").fetchone()[0] == 5
             assert h.db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
             assert h.net.next_id(h.db, "outbounds") == 9
             assert h.username == "original"
-            if version == 3:
+            if version >= 3:
                 assert h.net.subscriptions[1]["reset_cycle_months"] is None
                 assert h.net.subscriptions[1]["total"] == 123
+                assert h.net.subscriptions[1]["note"] == ""
             else:
                 assert not h.net.subscriptions
             assert h.net.nodes[4]["subscription_id"] is None and h.net.outs[5]["node_ids"] == [4]
@@ -77,6 +81,29 @@ def test_migration(tmp_path, version):
                 h.net.bindings(5)[0]["id"] == 2
                 and not h.db.execute("PRAGMA foreign_key_check").fetchall()
             )
+
+
+def test_subscription_note(tmp_path):
+    note = "private-marker\n".ljust(500, "字")
+    with application(tmp_path) as app, TestClient(app) as c:
+        login(c)
+        body = dict(name="S", url="https://example.org")
+        save(c, SUB, dict(body, note=note), status=422)
+        assert "note" not in save(c, SUB, body)["item"]
+        assert c.get("/api" + ONE).json()["note"] == ""
+        assert "note" not in save(c, ONE, dict(note=note), "PATCH")["item"]
+        for bad in (None, True, 42, note + "字"):
+            save(c, ONE, dict(note=bad), "PATCH", status=422)
+        save(c, ONE, dict(name="edited"), "PATCH")
+        assert "note" not in c.get("/api" + SUB).json()["items"][0]
+        assert "note" not in c.get("/api/dashboard").json()["subscriptions"][0]
+        logs = c.get("/api/logs/download")
+        assert logs.is_success and "private-marker" not in logs.text
+    with application(tmp_path) as app, TestClient(app) as c:
+        login(c)
+        assert c.get("/api" + ONE).json()["note"] == note
+        save(c, ONE, dict(note=""), "PATCH")
+        assert c.get("/api" + ONE).json()["note"] == ""
 
 
 def test_reset_cycle(tmp_path):
@@ -115,15 +142,17 @@ def test_fetch(feed, tmp_path, monkeypatch):
         h = app.state.hub
         add(c, feed, reset_cycle_months=3)
         assert not feed.agents
-        save(c, ONE, dict(url="", name="new"), "PATCH")
+        save(c, ONE, dict(url="", name="new", note="keep"), "PATCH")
         feed.hold = True
         r = update(c, op="refresh")
+        assert c.get("/api" + ONE).json()["note"] == "keep"
         assert r["upload"] == 1 and r["total"] == 4096 and not h.net.nodes
         feed.resume.set()
         feed.hold = False
         assert feed.agents == ["mihomo/1.19.36"]
         save(c, ONE, dict(url=feed.base + "/redirect"), "PATCH")
         r = update(c)
+        assert c.get("/api" + ONE).json()["note"] == "keep"
         assert h.net.subscriptions[1]["reset_cycle_months"] == 3
         assert r["added"] == 2
         pid = h.rt.live[-1].proc.pid
