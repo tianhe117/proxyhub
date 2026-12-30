@@ -39,7 +39,7 @@ def pool(c, ids, default=None):
     return dict(port=7790 + key)
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_migration(tmp_path, version):
     with contextlib.closing(sqlite3.connect(tmp_path / "proxyhub.db")) as db, db:
         db.executescript(Path("app/schema.sql").read_text())
@@ -52,20 +52,51 @@ def test_migration(tmp_path, version):
         db.execute("INSERT INTO inbounds VALUES(2,'I','mixed',7890,'{}',5)")
         db.execute("INSERT INTO outbounds VALUES(8,'old','MANUAL',NULL)")
         db.execute("DELETE FROM outbounds WHERE id=8")
-        if version == 2:
+        if version >= 2:
             db.executescript(Path("app/subscriptions.sql").read_text())
+        if version == 3:
+            db.executescript(Path("app/auto.sql").read_text())
+            db.execute(
+                "INSERT INTO subscriptions(name,url,include,exclude,environment,total) "
+                "VALUES('S','https://example.org','','','{}',123)"
+            )
     for _ in range(2):
         with application(tmp_path) as app:
             h = app.state.hub
-            assert h.db.execute("PRAGMA user_version").fetchone()[0] == 3
+            assert h.db.execute("PRAGMA user_version").fetchone()[0] == 4
             assert h.db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
             assert h.net.next_id(h.db, "outbounds") == 9
-            assert h.username == "original" and not h.net.subscriptions
+            assert h.username == "original"
+            if version == 3:
+                assert h.net.subscriptions[1]["reset_cycle_months"] is None
+                assert h.net.subscriptions[1]["total"] == 123
+            else:
+                assert not h.net.subscriptions
             assert h.net.nodes[4]["subscription_id"] is None and h.net.outs[5]["node_ids"] == [4]
             assert (
                 h.net.bindings(5)[0]["id"] == 2
                 and not h.db.execute("PRAGMA foreign_key_check").fetchall()
             )
+
+
+def test_reset_cycle(tmp_path):
+    field = "reset_cycle_months"
+    with application(tmp_path) as app, TestClient(app) as c:
+        login(c)
+        body = dict(name="S", url="https://example.org")
+        assert save(c, SUB, body)["item"][field] is None
+        for bad in (True, False, "1", 1.0, 0, 2, 13):
+            save(c, SUB, body | {field: bad}, status=422)
+            save(c, ONE, {field: bad}, "PATCH", status=422)
+        for months in (1, 3, 6, 12):
+            assert save(c, ONE, {field: months}, "PATCH")["item"][field] == months
+            assert c.get("/api/subscriptions").json()["items"][0][field] == months
+            assert c.get("/api/dashboard").json()["subscriptions"][0][field] == months
+        save(c, ONE, dict(name="edited"), "PATCH")
+    with application(tmp_path) as app, TestClient(app) as c:
+        login(c)
+        assert c.get("/api/subscriptions/1").json()[field] == 12
+        assert save(c, ONE, {field: None}, "PATCH")["item"][field] is None
 
 
 def test_no_core_subscriptions(client):
@@ -82,7 +113,7 @@ def test_fetch(feed, tmp_path, monkeypatch):
     with application(tmp_path) as app, TestClient(app) as c:
         login(c)
         h = app.state.hub
-        add(c, feed)
+        add(c, feed, reset_cycle_months=3)
         assert not feed.agents
         save(c, ONE, dict(url="", name="new"), "PATCH")
         feed.hold = True
@@ -93,6 +124,7 @@ def test_fetch(feed, tmp_path, monkeypatch):
         assert feed.agents == ["mihomo/1.19.36"]
         save(c, ONE, dict(url=feed.base + "/redirect"), "PATCH")
         r = update(c)
+        assert h.net.subscriptions[1]["reset_cycle_months"] == 3
         assert r["added"] == 2
         pid = h.rt.live[-1].proc.pid
         raw = h.net.subscriptions[1]["raw"]

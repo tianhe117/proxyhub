@@ -13,6 +13,7 @@ import {
   field,
   hint,
   modal,
+  pick,
   subtext,
   table,
   tag,
@@ -52,6 +53,35 @@ function remaining({ upload, download, total }) {
   return text + `<progress aria-label="剩余流量" class="${tone}" value="${left}" max="${total}"></progress>`
 }
 
+// Use local calendar dates on a UTC scale so DST cannot change the day count.
+function calendarDay(d) {
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())
+}
+
+export function resetHint({ reset_cycle_months: cycle, expire }, now = new Date()) {
+  if (!cycle) return ""
+  const end = new Date(expire)
+  if (!expire || !Number.isFinite(end.getTime())) return subtext("重置时间未知")
+  if (end <= now) return ""
+
+  const year = end.getFullYear()
+  const month = end.getMonth()
+  const gap = (year - now.getFullYear()) * 12 + month - now.getMonth()
+  const today = calendarDay(now)
+  // Only the first candidate can fall earlier in the current month.
+  for (let k = Math.floor(gap / cycle); k > 0; k--) {
+    const target = month - k * cycle
+    const last = new Date(Date.UTC(year, target + 1, 0)).getUTCDate()
+    const reset = Date.UTC(year, target, Math.min(end.getDate(), last))
+    if (reset < today) continue
+    const days = (reset - today) / 86400000
+    if (!days) return subtext("今日重置")
+    const dateLabel = new Date(reset).toISOString().slice(5, 10).replace("-", "/")
+    return subtext(`${days === 1 ? "明天" : days + " 天后"}重置 · ${dateLabel}`)
+  }
+  return subtext("到期前无重置")
+}
+
 function countdown(expire) {
   if (!expire) return tag("到期未知")
   const hours = (Date.parse(expire) - Date.now()) / 3600000
@@ -78,7 +108,7 @@ export function subscriptionOverview(list) {
     }
     return [
       `<b class="source-name" tabindex="0" title="${esc(s.name)}">${esc(s.name)}</b>`,
-      remaining(s),
+      remaining(s) + resetHint(s),
       countdown(s.expire),
       result,
     ]
@@ -132,7 +162,7 @@ function row(s) {
       subtext("#" + s.id + " · " + esc(s.domain)) +
       (s.provider === "failed" ? tag("Provider 异常", "bad") : ""),
     s.node_count,
-    usage(s),
+    usage(s) + resetHint(s),
     tag(...expiry[s.expiry_state]) + (s.expire ? subtext(date(s.expire).slice(0, 5) + " 到期") : ""),
     (s.synced_at ? "同步 " + date(s.synced_at) : "未同步") +
       subtext("刷新 " + date(s.refreshed_at)) +
@@ -165,13 +195,21 @@ actions.subscription = (id) => {
           ? 'placeholder="留空保留原地址" autocomplete="new-password"'
           : 'required placeholder="请输入 HTTPS 地址" autocomplete="new-password"',
       ) +
+      pick(
+        "reset_cycle_months",
+        "流量重置周期",
+        [["", "未设置"], ...[1, 3, 6, 12].map((n) => [n, n + " 个月"])],
+        s?.reset_cycle_months ?? "",
+      ) +
+      hint("按订阅到期日推算重置日期。") +
       keywords("include", "包含关键词") +
       keywords("exclude", "排除关键词") +
       hint("仅保存配置，地址和过滤条件在下一次同步时应用到节点。"),
     "保存",
     async (body) => {
+      body.reset_cycle_months = body.reset_cycle_months ? Number(body.reset_cycle_months) : null
       await api(id ? path(id) : "/subscriptions", id ? "PATCH" : "POST", body)
-      return "已保存，下次同步时生效"
+      return "已保存，周期立即生效，地址和过滤条件下次同步时生效"
     },
   )
 }

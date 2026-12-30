@@ -6,7 +6,7 @@ from typing import Literal
 
 import yaml
 from fastapi import APIRouter, Request
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 from ..models import Model, Problem
 from ..runtime import core
@@ -497,18 +497,24 @@ async def checks(request: Request, body: Check):
         )
 
 
-class Subscription(Model):
-    name: str = Field(pattern=r"\S")
-    url: str
-    include: str = ""
-    exclude: str = ""
-
-
 class EditSubscription(Model):
     name: str = Field(default=None, pattern=r"\S")
     url: str = ""
     include: str = ""
     exclude: str = ""
+    reset_cycle_months: int | None = None
+
+    @field_validator("reset_cycle_months")
+    @classmethod
+    def valid_cycle(cls, value):
+        if value not in (None, 1, 3, 6, 12):
+            raise ValueError
+        return value
+
+
+class Subscription(EditSubscription):
+    name: str = Field(pattern=r"\S")
+    url: str
 
 
 @router.post("/subscriptions", status_code=201)

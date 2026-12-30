@@ -26,6 +26,7 @@ def subscription_view(h, item):
             "name",
             "include",
             "exclude",
+            "reset_cycle_months",
             "upload",
             "download",
             "total",

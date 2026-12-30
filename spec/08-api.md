@@ -93,9 +93,9 @@ options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、
 
 | 方法与路径 | 输入及结果 |
 |---|---|
-| GET /subscriptions、GET /subscriptions/{id} | 名称、域名、include、exclude、节点数、上传／下载／总量、到期时间、刷新和同步时间及错误、Provider 状态 |
-| POST /subscriptions、PATCH /subscriptions/{id} | name、url、include、exclude。关键词用文本，编辑 URL 留空保留。仅保存，返回脱敏对象 |
-| POST /subscriptions/refresh-all（待实现） | 无业务参数，202 返回 task_id。仅刷新元信息，已有批次运行时返回 409 busy |
+| GET /subscriptions、GET /subscriptions/{id} | 名称、域名、include、exclude、reset_cycle_months、节点数、上传／下载／总量、到期时间、刷新和同步时间及错误、Provider 状态 |
+| POST /subscriptions、PATCH /subscriptions/{id} | name、url、include、exclude、reset_cycle_months。关键词用文本，编辑 URL 留空保留。仅保存，返回脱敏对象 |
+| POST /subscriptions/refresh-all | 无业务参数，202 返回 task_id。仅刷新元信息，已有批次运行时返回 409 busy |
 | POST /subscriptions/{id}/refresh | 202，仅读响应头，返回更新后的元信息和刷新时间 |
 | POST /subscriptions/{id}/sync | 202，结果含 added、updated、removed、skipped、skipped_items、affected、empty_outbound_ids。失败含 stage 和原配置保留情况 |
 | DELETE /subscriptions/{id} | 校验全部所属节点引用后删除，返回停止结果 |
@@ -106,7 +106,9 @@ options 仅提交当前协议字段。http、socks5、mixed 的 auth 取 none、
 | DELETE /nodes/{id} | 仅未引用自建节点可删 |
 | POST /checks | 202，scope 取 nodes、source、outbound、all，分别附 node_ids、source_id、outbound_id 或无附加字段。单项用单元素数组 |
 
-订阅读取对象含 id、name、domain、include、exclude、node_count、upload、download、total、expire、expiry_state、refreshed_at、synced_at、refresh_error、sync_error、summary、provider、busy。expiry_state 为 unknown、valid、soon 或 expired。provider 为 inactive、running 或 failed。域名不含端口或路径。列表、详情及任务均不返回 url、raw、environment 或节点凭据。dashboard 的 stats.subscriptions.failed 统计最近同步失败的来源数量，刷新失败另列。
+流量重置周期（SUB-10）字段 `reset_cycle_months` 只接受 JSON 整数 1、3、6、12 或 null。POST 省略时默认 null，PATCH 省略时保留原值，显式传 null 清除周期。非法值拒绝保存。列表、详情、保存响应和 GET /dashboard 的 subscriptions 均返回该字段。前端结合 expire 计算提示。
+
+订阅读取对象含 id、name、domain、include、exclude、reset_cycle_months、node_count、upload、download、total、expire、expiry_state、refreshed_at、synced_at、refresh_error、sync_error、summary、provider、busy。expiry_state 为 unknown、valid、soon 或 expired。provider 为 inactive、running 或 failed。域名不含端口或路径。列表、详情及任务均不返回 url、raw、environment 或节点凭据。dashboard 的 stats.subscriptions.failed 统计最近同步失败的来源数量，刷新失败另列。
 
 批量刷新通过 GET /tasks/{id} 查询。total 为受理时的订阅总数，completed 包含成功、失败和跳过项。items 按 subscription_id 标识来源，完成项的 status 为 success、failed 或 skipped，失败及跳过项附脱敏原因。result 中 succeeded、failed、skipped 分别给出数量。无订阅时以总数 0 成功结束。全部成功返回 success，全部失败返回 failed，混合结果或全部跳过返回 partial。完成后重读 GET /dashboard。订阅概览使用现有 subscriptions 字段，不因读取快照触发外部请求。
 

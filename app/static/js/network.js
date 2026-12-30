@@ -83,7 +83,7 @@ export async function network(auto = false) {
     next.subscriptions = []
   }
   const minute = Math.floor(Date.now() / 60000)
-  const updateTime = page === "dashboard" && renderedMinute !== minute
+  const updateTime = ["dashboard", "subscriptions"].includes(page) && renderedMinute !== minute
   if (auto && !updateTime && JSON.stringify(data) === JSON.stringify(next)) return
   renderedMinute = minute
   data = useRevision(next)

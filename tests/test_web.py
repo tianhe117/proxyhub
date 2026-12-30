@@ -936,3 +936,69 @@ def test_dashboard_quota_boundaries(browser):
     expect(rows.nth(3).locator("progress")).to_have_attribute("value", "0")
     expect(rows.nth(4).locator("progress")).to_have_count(0)
     expect(rows.nth(5)).to_contain_text("未知")
+
+
+def test_reset_cycle(browser):
+    p = browser()
+    signin(p)
+    p.goto("/subscriptions")
+    p.click('[data-act=subscription][data-id=""]')
+    cycle = p.locator("[name=reset_cycle_months]")
+    expect(cycle.locator("option")).to_have_text(
+        ["未设置", "1 个月", "3 个月", "6 个月", "12 个月"]
+    )
+    expect(cycle).to_have_value("")
+    p.fill("[name=name]", "季度订阅")
+    p.fill("[name=url]", "https://example.org")
+    cycle.select_option("3")
+    submit(p)
+    expect(p.locator(".subscriptions tbody")).to_contain_text("重置时间未知")
+
+    def snapshot(route):
+        response = route.fetch()
+        data = response.json()
+        data["subscriptions"][0]["expire"] = "2027-12-15T12:00:00"
+        route.fulfill(response=response, json=data)
+
+    for page in (p, browser(390)):
+        if page != p:
+            signin(page)
+        page.route("**/api/dashboard", snapshot)
+        page.clock.set_fixed_time("2026-08-10T23:59:00")
+        page.goto("/dashboard")
+        expect(page.locator(".sub-overview")).to_contain_text("36 天后重置 · 09/15")
+    p.goto("/subscriptions")
+    row = p.locator(".subscriptions tbody")
+    expect(row).to_contain_text("36 天后重置 · 09/15")
+    p.click('[data-act=subscription][data-id="1"]')
+    expect(cycle).to_have_value("3")
+    cycle.select_option("")
+    submit(p)
+    expect(row).not_to_contain_text("重置")
+    p.goto("/dashboard")
+    expect(p.locator(".sub-overview tbody")).to_contain_text("季度订阅")
+    expect(p.locator(".sub-overview tbody")).not_to_contain_text("重置")
+
+
+def test_reset_calendar(browser):
+    p = browser()
+    signin(p)
+    cases = [
+        (1, "2027-03-31", "2027-02-27", "明天重置 · 02/28"),
+        (1, "2028-05-31", "2028-02-29", "今日重置"),
+        (1, "2028-05-31", "2028-03-01", "30 天后重置 · 03/31"),
+        (6, "2027-12-15", "2026-12-16", "181 天后重置 · 06/15"),
+        (12, "2027-12-15", "2026-12-16", "到期前无重置"),
+        (1, "2026-12-15", "2026-12-16", ""),
+        (None, "2027-12-15", "2026-12-16", ""),
+    ]
+    for months, end, today, expected in cases:
+        result = p.evaluate(
+            """async ([cycle, end, today]) => {
+              const { resetHint } = await import('/static/js/subscriptions.js')
+              return resetHint({reset_cycle_months: cycle, expire: end + 'T12:00:00'},
+                               new Date(today + 'T23:59:59'))
+            }""",
+            [months, end, today],
+        )
+        assert result == (f"<small>{expected}</small>" if expected else "")
